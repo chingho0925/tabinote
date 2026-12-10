@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>旅行手帳 TabiNote</title>
+  <title>旅行手帳 TabiNote — 全球自由行智慧行程規劃與手機旅伴</title>
 
   <!-- Google Fonts: Noto Serif TC, Noto Sans TC, DM Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -12,6 +12,8 @@
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2pdf.js CDN (高畫質瀏覽器字型渲染 PDF，徹底避免繁體中文與日文亂碼) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
   <script>
     tailwind.config = {
       theme: {
@@ -24,7 +26,7 @@
             sumi: '#2C2A29',
             stone: '#78716C',
             akane: '#C85A32',
-            matcha: '#4A6B5D',
+            matcha: '#3D6B5E',
             indigo: '#3A546D',
             amber: '#C68B3C',
           },
@@ -51,7 +53,7 @@
       --sumi: #2C2A29;
       --stone: #78716C;
       --akane: #C85A32;
-      --matcha: #4A6B5D;
+      --matcha: #3D6B5E;
       --indigo: #3A546D;
       --amber: #C68B3C;
     }
@@ -188,34 +190,28 @@
     googleProvider.setCustomParameters({ prompt: "select_account" });
 
     // =========================================================================
-    // 2. MULTI-CURRENCY REGISTRY & LIVE EXCHANGE RATE ENGINE
+    // 2. 14-COUNTRY CURRENCY REGISTRY & LIVE EXCHANGE RATE ENGINE
     // =========================================================================
     const CURRENCIES = {
-      JPY: { code: "JPY", name: "日圓", symbol: "¥",   defaultToTwd: 0.215,   decimals: 0, quick: [1000, 5000, 10000] },
-      KRW: { code: "KRW", name: "韓元", symbol: "₩",   defaultToTwd: 0.0235,  decimals: 0, quick: [10000, 30000, 50000] },
-      USD: { code: "USD", name: "美元", symbol: "$",   defaultToTwd: 32.5,    decimals: 2, quick: [10, 50, 100] },
-      EUR: { code: "EUR", name: "歐元", symbol: "€",   defaultToTwd: 34.8,    decimals: 2, quick: [10, 50, 100] },
-      THB: { code: "THB", name: "泰銖", symbol: "฿",   defaultToTwd: 0.94,    decimals: 0, quick: [100, 500, 1000] },
-      GBP: { code: "GBP", name: "英鎊", symbol: "£",   defaultToTwd: 41.2,    decimals: 2, quick: [10, 50, 100] },
-      HKD: { code: "HKD", name: "港幣", symbol: "HK$", defaultToTwd: 4.18,    decimals: 1, quick: [50, 200, 500] },
-      SGD: { code: "SGD", name: "新幣", symbol: "S$",  defaultToTwd: 24.2,    decimals: 2, quick: [10, 50, 100] },
-      AUD: { code: "AUD", name: "澳幣", symbol: "A$",  defaultToTwd: 21.1,    decimals: 2, quick: [10, 50, 100] },
-      VND: { code: "VND", name: "越南盾", symbol: "₫", defaultToTwd: 0.00128, decimals: 0, quick: [50000, 200000, 500000] },
+      JPY: { code: "JPY", name: "日圓", symbol: "¥",     defaultToTwd: 0.215,   decimals: 0, quick: [1000, 5000, 10000] },
+      KRW: { code: "KRW", name: "韓元", symbol: "₩",     defaultToTwd: 0.0235,  decimals: 0, quick: [10000, 30000, 50000] },
+      THB: { code: "THB", name: "泰銖", symbol: "฿",     defaultToTwd: 0.94,    decimals: 0, quick: [100, 500, 1000] },
+      USD: { code: "USD", name: "美元", symbol: "$",     defaultToTwd: 32.5,    decimals: 2, quick: [10, 50, 100] },
+      EUR: { code: "EUR", name: "歐元", symbol: "€",     defaultToTwd: 34.8,    decimals: 2, quick: [10, 50, 100] },
+      GBP: { code: "GBP", name: "英鎊", symbol: "£",     defaultToTwd: 41.2,    decimals: 2, quick: [10, 50, 100] },
+      SGD: { code: "SGD", name: "新幣", symbol: "S$",    defaultToTwd: 24.2,    decimals: 2, quick: [10, 50, 100] },
+      HKD: { code: "HKD", name: "港幣", symbol: "HK$",   defaultToTwd: 4.18,    decimals: 1, quick: [50, 200, 500] },
+      VND: { code: "VND", name: "越南盾", symbol: "₫",   defaultToTwd: 0.00128, decimals: 0, quick: [50000, 200000, 500000] },
+      MYR: { code: "MYR", name: "馬幣", symbol: "RM",    defaultToTwd: 7.35,    decimals: 2, quick: [20, 100, 300] },
+      AUD: { code: "AUD", name: "澳幣", symbol: "A$",    defaultToTwd: 21.1,    decimals: 2, quick: [10, 50, 100] },
+      CAD: { code: "CAD", name: "加幣", symbol: "CA$",   defaultToTwd: 23.2,    decimals: 2, quick: [10, 50, 100] },
       CHF: { code: "CHF", name: "瑞士法郎", symbol: "CHF ", defaultToTwd: 36.8, decimals: 2, quick: [10, 50, 100] },
-      CAD: { code: "CAD", name: "加幣", symbol: "CA$", defaultToTwd: 23.2,    decimals: 2, quick: [10, 50, 100] },
-      CNY: { code: "CNY", name: "人民幣", symbol: "¥", defaultToTwd: 4.48,    decimals: 1, quick: [50, 200, 500] },
-      TWD: { code: "TWD", name: "新台幣", symbol: "NT$", defaultToTwd: 1,     decimals: 0, quick: [500, 1000, 3000] }
+      TWD: { code: "TWD", name: "新台幣", symbol: "NT$", defaultToTwd: 1,       decimals: 0, quick: [500, 1000, 3000] }
     };
     const CURRENCY_LIST = Object.values(CURRENCIES);
 
-    // In-memory rate cache to avoid redundant network requests
     const rateCache = {};
 
-    /**
-     * Fetches live exchange rate from `fromCode` to `toCode`.
-     * Primary: https://open.er-api.com/v6/latest/{FROM}
-     * Fallback: https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/{from}.json
-     */
     async function fetchLiveExchangeRate(fromCode, toCode = "TWD", forceRefresh = false) {
       const from = (fromCode || "JPY").toUpperCase();
       const to = (toCode || "TWD").toUpperCase();
@@ -234,13 +230,8 @@
         if (res.ok) {
           const json = await res.json();
           if (json && json.result === "success" && json.rates && typeof json.rates[to] === "number") {
-            const rawRate = json.rates[to];
-            const cleanRate = Number(rawRate.toPrecision(5));
-            const result = {
-              rate: cleanRate,
-              updatedAt: new Date().toISOString(),
-              source: "open.er-api.com"
-            };
+            const cleanRate = Number(json.rates[to].toPrecision(5));
+            const result = { rate: cleanRate, updatedAt: new Date().toISOString(), source: "open.er-api.com" };
             rateCache[cacheKey] = { ts: Date.now(), data: result };
             return result;
           }
@@ -257,13 +248,8 @@
         if (res2.ok) {
           const json2 = await res2.json();
           if (json2 && json2[fLower] && typeof json2[fLower][tLower] === "number") {
-            const rawRate = json2[fLower][tLower];
-            const cleanRate = Number(rawRate.toPrecision(5));
-            const result = {
-              rate: cleanRate,
-              updatedAt: new Date().toISOString(),
-              source: "currency-api (備援)"
-            };
+            const cleanRate = Number(json2[fLower][tLower].toPrecision(5));
+            const result = { rate: cleanRate, updatedAt: new Date().toISOString(), source: "currency-api (備援)" };
             rateCache[cacheKey] = { ts: Date.now(), data: result };
             return result;
           }
@@ -293,7 +279,6 @@
       return n.toFixed(5);
     }
 
-    // Room currency helpers (backward-compatible with older JPY rooms)
     function getRoomCurrency(room) { return (room?.currency || "JPY").toUpperCase(); }
     function getRoomBaseCurrency(room) { return (room?.baseCurrency || "TWD").toUpperCase(); }
     function getRoomRate(room) {
@@ -304,7 +289,7 @@
     function getItemCost(item) { return Number(item?.cost ?? item?.costJpy ?? 0); }
 
     // =========================================================================
-    // 3. CONSTANTS & CATEGORY / STATUS DEFINITIONS
+    // 3. CONSTANTS & CATEGORY / STATUS / ROLE DEFINITIONS
     // =========================================================================
     const CATEGORY_META = {
       hotel:     { label: "住宿", icon: "🏨", badge: "bg-amber/15 text-amber border-amber/30", bar: "bg-amber" },
@@ -314,7 +299,6 @@
       shopping:  { label: "購物其他", icon: "🛍️", badge: "bg-purple-700/10 text-purple-800 border-purple-700/20", bar: "bg-purple-700" }
     };
 
-    // Normalize legacy categories (flight -> transport, ticket -> spot)
     function normalizeCategory(cat) {
       if (cat === "flight") return "transport";
       if (cat === "ticket") return "spot";
@@ -357,7 +341,7 @@
       unsubRoom: null,
       activeTab: "dashboard", // 'dashboard' | 'mobile' | 'members' | 'owner'
       checkedAutoRateRoomId: null,
-      pendingLiveRateOffer: null, // { rate, updatedAt, source, from, to }
+      pendingLiveRateOffer: null,
 
       // Dashboard Filters
       selectedDay: 0,
@@ -367,11 +351,10 @@
       // Mobile Guide State
       mobileDay: 1,
       mobileSubView: "itinerary", // 'itinerary' | 'tickets'
-      convCurrency: null, // null = follow room currency
-      convRate: null,     // null = follow room rate
+      convCurrency: null,
+      convRate: null,
       convRateSource: "",
       convForeign: 10000,
-      convBase: 0,
       lastStampedId: null,
 
       // Owner Console State
@@ -379,7 +362,99 @@
     };
 
     // =========================================================================
-    // 5. UTILITIES
+    // 5. DATE-SCOPED PERMISSION HELPERS (Core Feature)
+    // =========================================================================
+    function getAllRoomDays(room = state.room) {
+      const maxDays = Math.max(1, Number(room?.daysCount || 5));
+      return Array.from({ length: maxDays }, (_, i) => i + 1);
+    }
+
+    function getMyRole() {
+      if (!state.room || !state.user) return "viewer";
+      if (state.isDemoMode) return state.demoSimulatedRole;
+      if (state.room.ownerUid === state.user.uid) return "owner";
+      return state.room.members?.[state.user.uid]?.role || "viewer";
+    }
+
+    function isOwner() {
+      return getMyRole() === "owner";
+    }
+
+    /**
+     * Resolves the effective allowed days list for a given member UID (or current user).
+     * Priority:
+     * 1) Owner -> all days [1..N]
+     * 2) Viewer -> [] (none)
+     * 3) Editor -> If member has `customDaysEnabled === true` and `allowedDays` array -> use member's `allowedDays`.
+     *              Otherwise, if room has `restrictEditorDays === true` -> use room's `editorAllowedDays`.
+     *              Otherwise -> all days [1..N].
+     */
+    function getAllowedDaysForMember(uid, room = state.room) {
+      if (!room) return [];
+      const allDays = getAllRoomDays(room);
+      const maxDays = allDays.length;
+
+      // Determine effective role (handling demo simulator)
+      let role = "viewer";
+      let memberObj = room.members?.[uid] || null;
+      if (state.isDemoMode && uid === state.user?.uid) {
+        role = state.demoSimulatedRole;
+        if (role === "editor" && !memberObj) {
+          // Pick the sample editor member if present so user sees individual custom overrides in demo too
+          memberObj = Object.values(room.members || {}).find(m => m.role === "editor") || null;
+        }
+      } else if (room.ownerUid === uid) {
+        role = "owner";
+      } else {
+        role = memberObj?.role || "viewer";
+      }
+
+      if (role === "owner") return allDays;
+      if (role !== "editor") return [];
+
+      // 1. Check individual member custom day override
+      if (memberObj && memberObj.customDaysEnabled === true && Array.isArray(memberObj.allowedDays)) {
+        return Array.from(new Set(memberObj.allowedDays.map(Number).filter(d => d >= 1 && d <= maxDays))).sort((a, b) => a - b);
+      }
+
+      // 2. Fallback to room-wide editor day restriction
+      if (room.restrictEditorDays === true) {
+        const raw = Array.isArray(room.editorAllowedDays) ? room.editorAllowedDays : [];
+        return Array.from(new Set(raw.map(Number).filter(d => d >= 1 && d <= maxDays))).sort((a, b) => a - b);
+      }
+
+      // 3. Unrestricted editor
+      return allDays;
+    }
+
+    function getMyAllowedDays() {
+      if (!state.room || !state.user) return [];
+      return getAllowedDaysForMember(state.user.uid, state.room);
+    }
+
+    function canEditItems() {
+      const r = getMyRole();
+      return r === "owner" || r === "editor";
+    }
+
+    function canEditDay(dayNum) {
+      const r = getMyRole();
+      if (r === "owner") return true;
+      if (r !== "editor") return false;
+      return getMyAllowedDays().includes(Number(dayNum));
+    }
+
+    function canEditAnyDay() {
+      return getMyAllowedDays().length > 0;
+    }
+
+    function formatAllowedDaysSummary(daysArr, startDate) {
+      if (!daysArr || daysArr.length === 0) return "無可編輯日期（全數已鎖定）";
+      return daysArr.map(d => `Day ${d} (${getDayDateInfo(startDate, d).short})`).join("、");
+    }
+
+    // =========================================================================
+    // 6. GENERAL UTILITIES
     // =========================================================================
     function showToast(message, type = "info") {
       const container = document.getElementById("toast-container");
@@ -397,7 +472,7 @@
         el.style.opacity = "0";
         el.style.transition = "opacity 0.25s ease";
         setTimeout(() => el.remove(), 260);
-      }, 3400);
+      }, 3500);
     }
 
     function escapeHtml(str) {
@@ -496,20 +571,7 @@
       return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
     }
 
-    // Role helpers
-    function getMyRole() {
-      if (!state.room || !state.user) return "viewer";
-      if (state.isDemoMode) return state.demoSimulatedRole;
-      if (state.room.ownerUid === state.user.uid) return "owner";
-      return state.room.members?.[state.user.uid]?.role || "viewer";
-    }
-    function isOwner() { return getMyRole() === "owner"; }
-    function canEditItems() {
-      const r = getMyRole();
-      return r === "owner" || r === "editor";
-    }
-
-    // Viewer local check-off storage
+    // Viewer or locked-day local check-off storage
     function getLocalCheckedMap(roomId) {
       try {
         const raw = localStorage.getItem(`tabinote_local_check_${roomId}`);
@@ -523,7 +585,7 @@
       return map[itemId];
     }
     function isItemChecked(item) {
-      if (getMyRole() === "viewer") {
+      if (getMyRole() === "viewer" || !canEditDay(item.day)) {
         const localMap = getLocalCheckedMap(state.roomId);
         return item.id in localMap ? Boolean(localMap[item.id]) : Boolean(item.checked);
       }
@@ -551,7 +613,7 @@
     }
 
     // =========================================================================
-    // 6. MULTI-DESTINATION TRIP TEMPLATES (Tokyo / Seoul / Bangkok / Blank)
+    // 7. MULTI-DESTINATION TRIP TEMPLATES (Tokyo / Seoul / Bangkok / Blank)
     // =========================================================================
     function buildTemplateRoom(user, roomId, options = {}, includeMockCompanions = false) {
       const nowIso = new Date().toISOString();
@@ -564,6 +626,8 @@
           email: user.email || "owner@tabinote.app",
           photoURL: user.photoURL || "",
           role: "owner",
+          customDaysEnabled: false,
+          allowedDays: [],
           joinedAt: nowIso
         }
       };
@@ -575,6 +639,8 @@
           email: "sunny.travel@gmail.com",
           photoURL: "",
           role: "editor",
+          customDaysEnabled: false,
+          allowedDays: [],
           joinedAt: nowIso
         };
         members["mock_viewer_02"] = {
@@ -583,6 +649,8 @@
           email: "daming.chen@gmail.com",
           photoURL: "",
           role: "viewer",
+          customDaysEnabled: false,
+          allowedDays: [],
           joinedAt: nowIso
         };
       }
@@ -647,23 +715,24 @@
         ];
       } else if (tpl === "bangkok") {
         const d1 = "doc_bkk_1";
-        preset.title = "曼谷 4 天 3 夜度假美食行";
+        preset.title = "曼谷 5 天 4 夜度假美食行";
         preset.subtitle = "鄭王廟・ICONSIAM・洽圖洽・高空酒吧・泰式按摩";
-        preset.daysCount = 4;
+        preset.daysCount = 5;
         preset.currency = "THB";
-        preset.budgetBase = 28000;
+        preset.budgetBase = 30000;
         preset.rawDocs = [{
           id: d1, title: "曼谷飯店與昭披耶河夕陽晚餐船預訂",
           importedBy: user.displayName || "旅行主控者", importedAt: nowIso, verified: true, parsedCount: 2,
-          rawText: `Day 1 15:00-16:00 曼谷河畔精品飯店 Check-in ฿9600，代號 BKK-HTL55（已確認）\nDay 2 18:30-20:30 昭披耶河遊船自助晚餐 ฿1200，代號 CRUISE-88（待預約）`
+          rawText: `Day 1 15:00-16:00 曼谷河畔精品飯店 Check-in ฿12800，代號 BKK-HTL55（已確認）\nDay 2 18:30-20:30 昭披耶河遊船自助晚餐 ฿1200，代號 CRUISE-88（待預約）`
         }];
         preset.items = [
-          { id: "it_b1", day: 1, startTime: "15:00", endTime: "16:00", title: "曼谷河畔精品飯店 Check-in", location: "曼谷昭披耶河畔", category: "hotel", cost: 9600, status: "confirmed", bookingRef: "BKK-HTL55", notes: "含無邊際泳池與免費接駁船。", checked: false, sourceDocId: d1 },
+          { id: "it_b1", day: 1, startTime: "15:00", endTime: "16:00", title: "曼谷河畔精品飯店 Check-in", location: "曼谷昭披耶河畔", category: "hotel", cost: 12800, status: "confirmed", bookingRef: "BKK-HTL55", notes: "含無邊際泳池與免費接駁船。", checked: false, sourceDocId: d1 },
           { id: "it_b2", day: 1, startTime: "18:00", endTime: "20:30", title: "ICONSIAM 室內水上市場美食探索", location: "ICONSIAM 暹羅天地", category: "food", cost: 850, status: "onsite", bookingRef: "", notes: "品嚐船麵、芒果糯米飯與泰式奶茶。", checked: false, sourceDocId: null },
           { id: "it_b3", day: 2, startTime: "09:30", endTime: "12:00", title: "鄭王廟泰服體驗與大皇宮", location: "Wat Arun 鄭王廟", category: "spot", cost: 600, status: "onsite", bookingRef: "", notes: "早晨光線柔和且較不炎熱。", checked: false, sourceDocId: null },
           { id: "it_b4", day: 2, startTime: "18:30", endTime: "20:30", title: "昭披耶河夕陽遊船自助晚餐", location: "ICONSIAM 碼頭登船", category: "food", cost: 1200, status: "pending", bookingRef: "CRUISE-88", notes: "需提前 30 分鐘至碼頭換票。", checked: false, sourceDocId: d1 },
           { id: "it_b5", day: 3, startTime: "10:30", endTime: "15:00", title: "洽圖洽週末市集挖寶購物", location: "Chatuchak Weekend Market", category: "shopping", cost: 2500, status: "onsite", bookingRef: "", notes: "備妥現金與防曬小物。", checked: false, sourceDocId: null },
-          { id: "it_b6", day: 4, startTime: "11:00", endTime: "13:00", title: "頂級泰式精油 SPA 按摩 2 小時", location: "Let's Relax Spa", category: "spot", cost: 1800, status: "pending", bookingRef: "SPA-2026", notes: "療程結束附贈芒果糯米飯。", checked: false, sourceDocId: null }
+          { id: "it_b6", day: 4, startTime: "11:00", endTime: "13:00", title: "頂級泰式精油 SPA 按摩 2 小時", location: "Let's Relax Spa", category: "spot", cost: 1800, status: "pending", bookingRef: "SPA-2026", notes: "療程結束附贈芒果糯米飯。", checked: false, sourceDocId: null },
+          { id: "it_b7", day: 5, startTime: "11:00", endTime: "13:30", title: "Central World 伴手禮採買與前往機場", location: "Central World", category: "shopping", cost: 2200, status: "onsite", bookingRef: "", notes: "預留 3 小時前往素萬那普機場。", checked: false, sourceDocId: null }
         ];
       } else {
         preset.title = "我的全球自由行";
@@ -679,12 +748,16 @@
         ? Number(options.exchangeRate)
         : (finalCurrency === finalBase ? 1 : (CURRENCIES[finalCurrency]?.defaultToTwd || 1));
 
+      const daysCount = Number(options.daysCount || preset.daysCount);
+      // In demo mode, pre-configure Day 2 & Day 3 as allowed editor days so the user can test date restrictions immediately!
+      const defaultAllowed = daysCount >= 3 ? [2, 3] : [1];
+
       return {
         roomId,
         title: options.title || preset.title,
         subtitle: options.subtitle !== undefined ? options.subtitle : preset.subtitle,
         startDate: options.startDate || "2026-04-10",
-        daysCount: Number(options.daysCount || preset.daysCount),
+        daysCount,
         currency: finalCurrency,
         baseCurrency: finalBase,
         exchangeRate: finalRate,
@@ -692,6 +765,9 @@
         rateUpdatedAt: options.rateUpdatedAt || "",
         budgetBase: Number(options.budgetBase || preset.budgetBase),
         defaultRole: options.defaultRole || "viewer",
+        // Date-scoped editor permission fields
+        restrictEditorDays: includeMockCompanions ? true : false,
+        editorAllowedDays: defaultAllowed,
         ownerUid: user.uid,
         ownerName: user.displayName || "旅行主控者",
         ownerEmail: user.email || "",
@@ -706,7 +782,7 @@
     }
 
     // =========================================================================
-    // 7. FIRESTORE OPERATIONS (Strict Security Rules Compliance)
+    // 8. FIRESTORE OPERATIONS (Strict Security Rules Compliance)
     // =========================================================================
     async function loadRecentRooms() {
       if (!state.user) return;
@@ -717,7 +793,6 @@
       const cached = getCachedRooms(state.user.uid);
       const validList = [];
 
-      // Strictly fetch individually via getDoc (NEVER list collection)
       for (const entry of cached) {
         try {
           const snap = await getDoc(doc(db, "rooms", entry.roomId));
@@ -844,6 +919,8 @@
               email: state.user.email || "",
               photoURL: state.user.photoURL || "",
               role: assignedRole,
+              customDaysEnabled: false,
+              allowedDays: [],
               joinedAt: new Date().toISOString()
             }
           });
@@ -991,7 +1068,6 @@
       };
       delete sanitized.ownerUid;
 
-      // Enforce strict editor allowed keys on client too
       if (role === "editor") {
         const allowed = ["items", "rawDocs", "updatedAt", "updatedBy"];
         const filtered = {};
@@ -1011,7 +1087,7 @@
         if (successMsg) showToast(successMsg, "success");
       } catch (err) {
         console.error("Update room error:", err);
-        showToast(`儲存失敗：${err.code === "permission-denied" ? "您的目前角色沒有修改權限" : err.message}`, "error");
+        showToast(`儲存失敗：${err.code === "permission-denied" ? "您的目前角色或日期沒有修改權限" : err.message}`, "error");
       }
     }
 
@@ -1049,7 +1125,6 @@
             rateUpdatedAt: res.updatedAt
           }, `已更新即時匯率：1 ${cur} ≈ ${formatRateDisplay(res.rate)} ${base}`);
         } else {
-          // Non-owners can still preview the live rate locally
           state.room = { ...state.room, exchangeRate: res.rate, rateSource: `本機預覽 (${res.source})`, rateUpdatedAt: res.updatedAt };
           showToast(`最新線上匯率：1 ${cur} ≈ ${formatRateDisplay(res.rate)} ${base}（僅主控者可同步儲存）`, "success");
           render();
@@ -1060,7 +1135,7 @@
     }
 
     // =========================================================================
-    // 8. AUTHENTICATION FLOW
+    // 9. AUTHENTICATION FLOW
     // =========================================================================
     async function handleGoogleLogin() {
       state.authError = null;
@@ -1136,7 +1211,7 @@
     });
 
     // =========================================================================
-    // 9. MEMBER MANAGEMENT ACTIONS (Owner Only)
+    // 10. MEMBER & DATE-SCOPED PERMISSION ACTIONS (Owner Only)
     // =========================================================================
     async function changeMemberRole(targetUid, newRole) {
       if (!isOwner()) return showToast("僅限主控者可變更成員權限", "warn");
@@ -1145,6 +1220,77 @@
       if (!members[targetUid]) return;
       members[targetUid] = { ...members[targetUid], role: newRole };
       await safeUpdateRoom({ members }, `已將「${members[targetUid].name}」權限改為「${ROLE_META[newRole].label}」`);
+    }
+
+    async function toggleGlobalDateRestriction(enableRestrict) {
+      if (!isOwner()) return showToast("僅限主控者可修改日期編輯權限", "warn");
+      const allDays = getAllRoomDays(state.room);
+      const existing = Array.isArray(state.room.editorAllowedDays) && state.room.editorAllowedDays.length > 0
+        ? state.room.editorAllowedDays
+        : (allDays.length >= 3 ? allDays.slice(1, -1) : allDays);
+      await safeUpdateRoom(
+        { restrictEditorDays: enableRestrict, editorAllowedDays: existing },
+        enableRestrict ? "已啟用「共同編輯者日期限制」" : "已改為「全部日期皆可編輯」"
+      );
+    }
+
+    async function toggleGlobalAllowedDay(dayNum) {
+      if (!isOwner()) return showToast("僅限主控者可修改日期編輯權限", "warn");
+      const current = new Set((state.room.editorAllowedDays || []).map(Number));
+      if (current.has(dayNum)) current.delete(dayNum);
+      else current.add(dayNum);
+      const sorted = Array.from(current).sort((a, b) => a - b);
+      await safeUpdateRoom({ restrictEditorDays: true, editorAllowedDays: sorted }, "已更新全體編輯者可編輯日期");
+    }
+
+    async function setGlobalAllowedDaysPreset(mode) {
+      if (!isOwner()) return showToast("僅限主控者可修改日期編輯權限", "warn");
+      const allDays = getAllRoomDays(state.room);
+      let next = allDays;
+      if (mode === "middle") {
+        next = allDays.length >= 3 ? allDays.slice(1, -1) : allDays;
+      } else if (mode === "none") {
+        next = [];
+      }
+      await safeUpdateRoom(
+        { restrictEditorDays: true, editorAllowedDays: next },
+        mode === "all" ? "已設為全部日期開放編輯" : (mode === "middle" ? "已設為僅限自由活動日（排除首尾日）" : "已暫時鎖定所有日期")
+      );
+    }
+
+    async function toggleMemberCustomDaysMode(targetUid, enableCustom) {
+      if (!isOwner()) return showToast("僅限主控者可調整個別成員日期權限", "warn");
+      const members = { ...(state.room.members || {}) };
+      const target = members[targetUid];
+      if (!target) return;
+      const fallbackDays = state.room.restrictEditorDays
+        ? [...(state.room.editorAllowedDays || [])]
+        : getAllRoomDays(state.room);
+      members[targetUid] = {
+        ...target,
+        customDaysEnabled: enableCustom,
+        allowedDays: Array.isArray(target.allowedDays) && target.allowedDays.length > 0 ? target.allowedDays : fallbackDays
+      };
+      await safeUpdateRoom(
+        { members },
+        enableCustom ? `已啟用「${target.name}」的專屬可編輯日期` : `「${target.name}」已改為跟隨房間預設日期`
+      );
+    }
+
+    async function toggleMemberSpecificDay(targetUid, dayNum) {
+      if (!isOwner()) return showToast("僅限主控者可調整個別成員日期權限", "warn");
+      const members = { ...(state.room.members || {}) };
+      const target = members[targetUid];
+      if (!target) return;
+      const set = new Set((target.allowedDays || []).map(Number));
+      if (set.has(dayNum)) set.delete(dayNum);
+      else set.add(dayNum);
+      members[targetUid] = {
+        ...target,
+        customDaysEnabled: true,
+        allowedDays: Array.from(set).sort((a, b) => a - b)
+      };
+      await safeUpdateRoom({ members }, `已更新「${target.name}」的可編輯日期`);
     }
 
     async function kickMember(targetUid) {
@@ -1190,7 +1336,7 @@
     }
 
     // =========================================================================
-    // 10. AGENTBASE MULTI-CURRENCY AI PARSER
+    // 11. AGENTBASE MULTI-CURRENCY AI PARSER (With Date Permission Filtering)
     // =========================================================================
     function parseMessyNotes(rawText, maxDays = 5) {
       const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -1202,7 +1348,7 @@
         if (dayMatch) currentDay = Math.max(1, Math.min(Number(dayMatch[1]), maxDays));
 
         const timeMatch = line.match(/(\d{1,2}:\d{2})\s*(?:[-–~到至]\s*(\d{1,2}:\d{2}))?/);
-        const costMatch = line.match(/(?:¥|￥|₩|\$|€|£|฿|₫|NT\$|HK\$|S\$|A\$|CA\$|JPY|KRW|USD|EUR|THB|GBP|TWD)\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(?:円|日圓|韓元|美元|歐元|泰銖|英鎊|港幣|元)/i);
+        const costMatch = line.match(/(?:¥|￥|₩|\$|€|£|฿|₫|RM|NT\$|HK\$|S\$|A\$|CA\$|JPY|KRW|USD|EUR|THB|GBP|TWD)\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(?:円|日圓|韓元|美元|歐元|泰銖|英鎊|港幣|元)/i);
         const refMatch = line.match(/(?:代號|編號|訂單|Ref|Code)[：:\s]*([A-Z0-9-]{4,18})/i);
 
         if (!timeMatch && !costMatch && !refMatch && line.length < 10) continue;
@@ -1221,9 +1367,9 @@
         let category = "spot";
         if (/飯店|酒店|旅館|住宿|Check-in|Hotel|民宿|Resort/i.test(line)) category = "hotel";
         else if (/航空|班機|機票|機場|Skyliner|AREX|電車|地鐵|巴士|新幹線|計程車|水上巴士|JR|列車|接駁/i.test(line)) category = "transport";
-        else if (/拉麵|壽喜燒|燒肉|壽司|海鮮|咖啡|早餐|午餐|晚餐|居酒屋|餐廳|鬆餅|鰻魚|烤肉|市場|美食|酒吧/i.test(line)) category = "food";
+        else if (/拉麵|壽喜燒|燒肉|壽司|海鮮|咖啡|早餐|午餐|晚餐|居酒屋|餐廳|鬆餅|鰻魚|烤肉|市場|美食|酒吧|早午餐/i.test(line)) category = "food";
         else if (/購物|百貨|超市|市集|伴手禮|免稅|選物|逛街|採買/i.test(line)) category = "shopping";
-        else if (/門票|展望台|晴空塔|迪士尼|SKY|展覽|入場|票券|寺|宮|廟|SPA|按摩|博物館/i.test(line)) category = "spot";
+        else if (/門票|展望台|晴空塔|迪士尼|SKY|展覽|入場|票券|寺|宮|廟|SPA|按摩|博物館|美術館/i.test(line)) category = "spot";
 
         let status = "onsite";
         if (/已確認|已預訂|已預約|已付款|確認信/i.test(line) || bookingRef) status = "confirmed";
@@ -1232,7 +1378,7 @@
         let title = line
           .replace(/(?:Day\s*|D|第\s*)\d{1,2}\s*(?:天|日)?[：:\s]*/i, "")
           .replace(/\d{1,2}:\d{2}\s*(?:[-–~到至]\s*\d{1,2}:\d{2})?/, "")
-          .replace(/(?:¥|￥|₩|\$|€|£|฿|₫|NT\$|HK\$|S\$|A\$|CA\$|JPY|KRW|USD|EUR|THB|GBP|TWD)\s*[\d,]+(?:\.\d+)?|[\d,]+(?:\.\d+)?\s*(?:円|日圓|韓元|美元|歐元|泰銖|英鎊|港幣|元)/gi, "")
+          .replace(/(?:¥|￥|₩|\$|€|£|฿|₫|RM|NT\$|HK\$|S\$|A\$|CA\$|JPY|KRW|USD|EUR|THB|GBP|TWD)\s*[\d,]+(?:\.\d+)?|[\d,]+(?:\.\d+)?\s*(?:円|日圓|韓元|美元|歐元|泰銖|英鎊|港幣|元)/gi, "")
           .replace(/(?:代號|編號|訂單|Ref|Code)[：:\s]*[A-Z0-9-]{4,18}/gi, "")
           .replace(/[（(](?:已確認|待預約|現場購票)[）)]/g, "")
           .replace(/^[\s•\-–—：:,，]+|[\s•\-–—：:,，]+$/g, "")
@@ -1260,7 +1406,7 @@
     }
 
     // =========================================================================
-    // 11. MODALS (Confirm, Create Room, Room Settings, Item, AI Import)
+    // 12. MODALS (Confirm, Create Room, Room Settings, Item, AI Import)
     // =========================================================================
     function closeModal() {
       const root = document.getElementById("modal-root");
@@ -1296,14 +1442,13 @@
       document.getElementById("cm-ok").onclick = () => { closeModal(); onConfirm(); };
     }
 
-    // Helper: Currency select options HTML
     function currencyOptionsHtml(selectedCode) {
       return CURRENCY_LIST.map(c =>
         `<option value="${c.code}" ${c.code === selectedCode ? "selected" : ""}>${c.code} - ${c.name} (${c.symbol.trim()})</option>`
       ).join("");
     }
 
-    // Create Room Modal (with Multi-Destination Templates & Live Auto Rate Fetch)
+    // Create Room Modal
     function openCreateRoomModal() {
       let currentRateSource = "預設參考匯率";
       let currentRateUpdatedAt = "";
@@ -1317,9 +1462,8 @@
           <button id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <form id="create-room-form" class="p-6 space-y-4 overflow-y-auto">
-          <!-- Template Selector -->
           <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2">
-            <div class="text-xs font-bold text-sumi">快速選擇行程範本（將自動帶入幣別與線上匯率）</div>
+            <div class="text-xs font-bold text-sumi">快速選擇行程範本（自動帶入幣別與線上匯率）</div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="tokyo" checked class="peer sr-only" />
@@ -1331,7 +1475,7 @@
               </label>
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="bangkok" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌴 曼谷 4天3夜<div class="text-[10px] text-stone font-mono mt-0.5">THB 泰銖</div></div>
+                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌴 曼谷 5天4夜<div class="text-[10px] text-stone font-mono mt-0.5">THB 泰銖</div></div>
               </label>
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="blank" class="peer sr-only" />
@@ -1420,11 +1564,10 @@
         }
       }
 
-      // Template radio auto-fills
       const tplPresets = {
         tokyo:   { title: "東京 5 天 4 夜自由行", sub: "淺草・晴空塔・澀谷・迪士尼・川越", days: 5, cur: "JPY", budget: 45000 },
         seoul:   { title: "首爾 4 天 3 夜美食購物行", sub: "弘大・聖水洞・景福宮・明洞・廣藏市場", days: 4, cur: "KRW", budget: 32000 },
-        bangkok: { title: "曼谷 4 天 3 夜度假美食行", sub: "鄭王廟・ICONSIAM・洽圖洽・泰式按摩", days: 4, cur: "THB", budget: 28000 },
+        bangkok: { title: "曼谷 5 天 4 夜度假美食行", sub: "鄭王廟・ICONSIAM・洽圖洽・泰式按摩", days: 5, cur: "THB", budget: 30000 },
         blank:   { title: "我的全球自由行", sub: "自訂探索之旅", days: 5, cur: "USD", budget: 50000 }
       };
       document.querySelectorAll('input[name="template"]').forEach(radio => {
@@ -1473,7 +1616,7 @@
       };
     }
 
-    // Editable Room Settings Modal (with Multi-Currency + Live Rate Fetch)
+    // Editable Room Settings Modal
     function openRoomSettingsModal() {
       const r = state.room;
       if (!r) return;
@@ -1620,6 +1763,19 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           const newDays = Math.max(1, Math.min(14, Number(fd.get("daysCount") || 5)));
+
+          // Trim allowed days lists if daysCount decreased
+          const trimmedGlobalDays = (r.editorAllowedDays || []).filter(d => d >= 1 && d <= newDays);
+          const trimmedMembers = { ...(r.members || {}) };
+          Object.keys(trimmedMembers).forEach(uid => {
+            if (Array.isArray(trimmedMembers[uid].allowedDays)) {
+              trimmedMembers[uid] = {
+                ...trimmedMembers[uid],
+                allowedDays: trimmedMembers[uid].allowedDays.filter(d => d >= 1 && d <= newDays)
+              };
+            }
+          });
+
           const updatePayload = {
             title: fd.get("title").trim() || "未命名行程",
             subtitle: fd.get("subtitle").trim(),
@@ -1631,7 +1787,9 @@
             rateSource: currentRateSource,
             rateUpdatedAt: currentRateUpdatedAt,
             budgetBase: Number(fd.get("budgetBase") || 45000),
-            defaultRole: fd.get("defaultRole") === "editor" ? "editor" : "viewer"
+            defaultRole: fd.get("defaultRole") === "editor" ? "editor" : "viewer",
+            editorAllowedDays: trimmedGlobalDays,
+            members: trimmedMembers
           };
 
           const affected = (r.items || []).filter(it => Number(it.day) > newDays);
@@ -1666,14 +1824,27 @@
       }
     }
 
-    // Add / Edit Itinerary Item Modal
+    // Add / Edit Itinerary Item Modal (Enforces Date-Scoped Permissions)
     function openItemModal(item = null) {
       if (!canEditItems()) return showToast("您目前為「僅限檢視」權限，無法編輯行程", "warn");
+      const allowedDays = getMyAllowedDays();
+      if (allowedDays.length === 0) {
+        return showToast("主控者已鎖定所有日期的編輯權限，目前無法新增或修改行程", "warn");
+      }
+      if (item && !canEditDay(item.day)) {
+        return showToast(`Day ${item.day} 已被主控者鎖定，您沒有此日期的編輯權限`, "warn");
+      }
+
       const isEdit = Boolean(item);
       const maxDays = Number(state.room?.daysCount || 5);
       const cur = getRoomCurrency(state.room);
       const curMeta = CURRENCIES[cur] || CURRENCIES.JPY;
-      const defaultDay = state.selectedDay > 0 ? state.selectedDay : 1;
+
+      // Pick a guaranteed allowed default day
+      let defaultDay = state.selectedDay > 0 && canEditDay(state.selectedDay)
+        ? state.selectedDay
+        : allowedDays[0];
+
       const data = item ? { ...item, category: normalizeCategory(item.category), cost: getItemCost(item) } : {
         day: defaultDay,
         startTime: "10:00",
@@ -1689,7 +1860,10 @@
 
       openModal(`
         <div class="p-5 border-b border-sand flex items-center justify-between bg-washi/70">
-          <h3 class="font-serif text-lg font-bold">${isEdit ? "編輯行程項目" : "新增行程項目"}</h3>
+          <div>
+            <h3 class="font-serif text-lg font-bold">${isEdit ? "編輯行程項目" : "新增行程項目"}</h3>
+            ${!isOwner() ? `<div class="text-[11px] text-indigo mt-0.5">📅 您獲授權可編輯：${escapeHtml(formatAllowedDaysSummary(allowedDays, state.room.startDate))}</div>` : ""}
+          </div>
           <button id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <form id="item-form" class="p-6 space-y-4 overflow-y-auto">
@@ -1699,7 +1873,10 @@
               <select name="day" class="w-full px-3 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
                 ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
                   const di = getDayDateInfo(state.room.startDate, d);
-                  return `<option value="${d}" ${Number(data.day) === d ? "selected" : ""}>Day ${d} (${di.short})</option>`;
+                  const permitted = canEditDay(d);
+                  return `<option value="${d}" ${Number(data.day) === d ? "selected" : ""} ${permitted ? "" : "disabled"}>
+                    Day ${d} (${di.short})${permitted ? "" : " 🔒 (已鎖定)"}
+                  </option>`;
                 }).join("")}
               </select>
             </div>
@@ -1768,6 +1945,7 @@
 
       if (isEdit) {
         document.getElementById("item-del-btn").onclick = async () => {
+          if (!canEditDay(item.day)) return showToast("無權限刪除此日期行程", "warn");
           const nextItems = (state.room.items || []).filter(it => it.id !== item.id);
           closeModal();
           await safeUpdateRoom({ items: nextItems }, "已刪除行程項目");
@@ -1777,9 +1955,13 @@
       document.getElementById("item-form").onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const targetDay = Number(fd.get("day"));
+        if (!canEditDay(targetDay)) {
+          return showToast(`Day ${targetDay} 已被主控者鎖定，請選擇有權限的日期`, "warn");
+        }
         const updated = {
           id: isEdit ? item.id : "it_" + Date.now().toString(36),
-          day: Number(fd.get("day")),
+          day: targetDay,
           startTime: fd.get("startTime"),
           endTime: fd.get("endTime"),
           title: fd.get("title").trim(),
@@ -1804,13 +1986,20 @@
       };
     }
 
-    // AI Staged Importer Modal (Multi-Currency)
+    // AI Staged Importer Modal (with Date-Scoped Permission Filtering & Preview)
     function openAiImportModal() {
       if (!canEditItems()) return showToast("您目前為「僅限檢視」權限，無法匯入行程", "warn");
+      const allowedDays = getMyAllowedDays();
+      if (allowedDays.length === 0) {
+        return showToast("主控者已鎖定所有日期的編輯權限，目前無法匯入行程", "warn");
+      }
+
       const cur = getRoomCurrency(state.room);
       const sym = CURRENCIES[cur]?.symbol || "$";
 
-      const sampleNotes = `Day 2 補充探索筆記：
+      const sampleNotes = `Day 1 抵達首日：
+18:30-20:00 機場附近晚餐 ${sym}1200（現場購票）
+Day 2 自由活動日：
 10:30-12:00 當地特色早午餐與手沖咖啡 ${sym}850（現場購票）
 14:00-16:00 美術館特展門票 ${sym}1200，代號 ART-2026（待預約）
 Day 3 晚間行程：
@@ -1825,17 +2014,19 @@ Day 3 晚間行程：
           <button id="imp-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <div id="imp-body" class="p-6 space-y-4 overflow-y-auto">
+          ${!isOwner() ? `
+            <div class="p-3 rounded-xl bg-indigo/10 border border-indigo/25 text-xs text-indigo">
+              📅 <strong>日期權限提醒：</strong>您目前僅可匯入 <strong>${escapeHtml(formatAllowedDaysSummary(allowedDays, state.room.startDate))}</strong> 的行程；屬於其他已鎖定日期的項目將會自動略過。
+            </div>
+          ` : ""}
           <div class="flex flex-wrap items-center justify-between gap-2">
             <input id="imp-title" value="AI 智慧匯入行前筆記" placeholder="文件標題（將存檔於主控校對後台）" class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border border-sand bg-washi/60 text-sm" />
-            <button id="imp-sample" type="button" class="px-3 py-2 rounded-xl bg-paper hover:bg-sand/70 text-xs font-medium transition">填入多國通用筆記範例</button>
+            <button id="imp-sample" type="button" class="px-3 py-2 rounded-xl bg-paper hover:bg-sand/70 text-xs font-medium transition">填入多天筆記範例（含 Day 1~3）</button>
           </div>
           <textarea id="imp-text" rows="7" placeholder="貼上您的機票確認信、訂房摘要或雜亂的 LINE 行程筆記（支援 ¥ / ₩ / $ / € / £ / ฿ 等幣別）..." class="w-full p-4 rounded-xl border border-sand bg-washi/50 text-sm leading-relaxed focus:outline-none focus:border-indigo"></textarea>
-          <div class="text-xs text-stone bg-paper/70 p-3 rounded-xl">
-            💡 系統會自動擷取「Day 天數、時間區間、分類、多國幣別金額、預約狀態與代號」，並將<strong>原始全文自動歸檔至主控校對後台</strong>。
-          </div>
           <div class="flex justify-end gap-2 pt-2">
             <button id="imp-cancel" class="px-4 py-2.5 rounded-xl border border-sand text-sm font-medium hover:bg-paper">取消</button>
-            <button id="imp-run" class="px-5 py-2.5 rounded-xl bg-akane text-white text-sm font-medium hover:bg-akane/90">開始智慧解析並匯入 →</button>
+            <button id="imp-run" class="px-5 py-2.5 rounded-xl bg-akane text-white text-sm font-medium hover:bg-akane/90">解析並預覽權限 →</button>
           </div>
         </div>
       `);
@@ -1855,34 +2046,21 @@ Day 3 晚間行程：
         const body = document.getElementById("imp-body");
         body.innerHTML = `
           <div class="py-8 space-y-5">
-            <div class="text-center font-serif text-lg font-bold text-sumi">AgentBase 正在解析您的行前筆記…</div>
+            <div class="text-center font-serif text-lg font-bold text-sumi">AgentBase 正在解析並核對日期權限…</div>
             <div class="max-w-sm mx-auto space-y-3 text-sm">
               <div id="st-1" class="flex items-center gap-3 p-3 rounded-xl bg-paper border border-sand">
                 <span class="w-5 h-5 rounded-full bg-akane text-white text-xs flex items-center justify-center animate-pulse">1</span>
-                <span>辨識日期天數與時間區間…</span>
+                <span>辨識日期天數、時間與幣別金額…</span>
               </div>
               <div id="st-2" class="flex items-center gap-3 p-3 rounded-xl bg-washi border border-sand opacity-45">
                 <span class="w-5 h-5 rounded-full bg-sand text-stone text-xs flex items-center justify-center">2</span>
-                <span>抽取地點、分類與各國幣別金額…</span>
-              </div>
-              <div id="st-3" class="flex items-center gap-3 p-3 rounded-xl bg-washi border border-sand opacity-45">
-                <span class="w-5 h-5 rounded-full bg-sand text-stone text-xs flex items-center justify-center">3</span>
-                <span>偵測預約狀態並歸檔原始文件…</span>
+                <span>比對主控者開放之可編輯日期權限…</span>
               </div>
             </div>
           </div>
         `;
 
-        await new Promise(r => setTimeout(r, 360));
-        const st1 = document.getElementById("st-1"), st2 = document.getElementById("st-2"), st3 = document.getElementById("st-3");
-        if (st1) st1.innerHTML = `<span class="w-5 h-5 rounded-full bg-matcha text-white text-xs flex items-center justify-center">✓</span><span class="text-matcha font-medium">已完成日期與時間區間辨識</span>`;
-        if (st2) { st2.classList.remove("opacity-45"); st2.classList.add("bg-paper"); st2.innerHTML = `<span class="w-5 h-5 rounded-full bg-akane text-white text-xs flex items-center justify-center animate-pulse">2</span><span>抽取地點、分類與各國幣別金額…</span>`; }
-
-        await new Promise(r => setTimeout(r, 360));
-        if (st2) st2.innerHTML = `<span class="w-5 h-5 rounded-full bg-matcha text-white text-xs flex items-center justify-center">✓</span><span class="text-matcha font-medium">已完成分類與金額抽取</span>`;
-        if (st3) { st3.classList.remove("opacity-45"); st3.classList.add("bg-paper"); st3.innerHTML = `<span class="w-5 h-5 rounded-full bg-akane text-white text-xs flex items-center justify-center animate-pulse">3</span><span>偵測預約狀態並歸檔原始文件…</span>`; }
-
-        await new Promise(r => setTimeout(r, 360));
+        await new Promise(r => setTimeout(r, 380));
         const parsed = parseMessyNotes(rawText, Number(state.room.daysCount || 5));
         if (!parsed.length) {
           closeModal();
@@ -1890,23 +2068,72 @@ Day 3 晚間行程：
           return;
         }
 
-        const docId = "doc_" + Date.now().toString(36);
-        const newDoc = {
-          id: docId,
-          title,
-          rawText,
-          importedAt: new Date().toISOString(),
-          importedBy: state.user.displayName || "旅伴",
-          verified: false,
-          parsedCount: parsed.length
-        };
-        const linkedItems = parsed.map(it => ({ ...it, sourceDocId: docId }));
+        const permittedItems = parsed.filter(it => canEditDay(it.day));
+        const skippedItems = parsed.filter(it => !canEditDay(it.day));
 
-        closeModal();
-        await safeUpdateRoom({
-          items: [...(state.room.items || []), ...linkedItems],
-          rawDocs: [newDoc, ...(state.room.rawDocs || [])]
-        }, `✨ 成功匯入 ${linkedItems.length} 筆行程，原文已歸檔至主控後台！`);
+        body.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-sm font-bold text-sumi">解析完成：共 ${parsed.length} 筆（可匯入 <span class="text-matcha">${permittedItems.length}</span> 筆${skippedItems.length ? `，日期已鎖定略過 <span class="text-akane">${skippedItems.length}</span> 筆` : ""}）</div>
+            </div>
+
+            <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+              ${parsed.map(it => {
+                const ok = canEditDay(it.day);
+                return `
+                  <div class="p-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${ok ? "bg-ivory border-sand" : "bg-paper/70 border-akane/30 opacity-75"}">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono font-bold ${ok ? "text-indigo" : "text-stone"}">Day ${it.day} (${getDayDateInfo(state.room.startDate, it.day).short})</span>
+                        <span class="font-mono text-stone">${it.startTime}–${it.endTime}</span>
+                      </div>
+                      <div class="font-medium text-sumi truncate mt-0.5">${escapeHtml(it.title)}</div>
+                    </div>
+                    <div class="shrink-0">
+                      ${ok
+                        ? `<span class="px-2 py-0.5 rounded-full bg-matcha/15 text-matcha border border-matcha/30 font-medium">✓ 可匯入</span>`
+                        : `<span class="px-2 py-0.5 rounded-full bg-akane/10 text-akane border border-akane/30 font-medium">🔒 日期已鎖定（略過）</span>`
+                      }
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-sand">
+              <button id="imp-back" class="px-4 py-2 rounded-xl border border-sand text-xs font-medium hover:bg-paper">返回修改文字</button>
+              <button id="imp-confirm" ${permittedItems.length === 0 ? "disabled" : ""} class="px-5 py-2.5 rounded-xl bg-akane text-white text-xs font-medium hover:bg-akane/90 disabled:opacity-45 disabled:cursor-not-allowed">
+                確認匯入 ${permittedItems.length} 筆可用行程
+              </button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("imp-back").onclick = () => {
+          closeModal();
+          openAiImportModal();
+        };
+
+        document.getElementById("imp-confirm").onclick = async () => {
+          if (permittedItems.length === 0) return;
+          const docId = "doc_" + Date.now().toString(36);
+          const newDoc = {
+            id: docId,
+            title,
+            rawText,
+            importedAt: new Date().toISOString(),
+            importedBy: state.user.displayName || "旅伴",
+            verified: false,
+            parsedCount: permittedItems.length
+          };
+          const linkedItems = permittedItems.map(it => ({ ...it, sourceDocId: docId }));
+
+          closeModal();
+          await safeUpdateRoom({
+            items: [...(state.room.items || []), ...linkedItems],
+            rawDocs: [newDoc, ...(state.room.rawDocs || [])]
+          }, `✨ 成功匯入 ${linkedItems.length} 筆行程${skippedItems.length ? `（已自動略過 ${skippedItems.length} 筆鎖定日期項目）` : ""}！`);
+        };
       };
     }
 
@@ -1926,6 +2153,7 @@ Day 3 晚間行程：
       const rate = getRoomRate(state.room);
       const cost = getItemCost(item);
       const checked = isItemChecked(item);
+      const dayEditable = canEditDay(item.day);
       const cat = CATEGORY_META[normalizeCategory(item.category)] || CATEGORY_META.spot;
       const st = STATUS_META[item.status] || STATUS_META.onsite;
       const di = getDayDateInfo(state.room?.startDate, item.day);
@@ -1990,12 +2218,12 @@ Day 3 晚間行程：
                 ${checked ? "取消「済」打卡" : "蓋上「済」打卡章"}
               </button>
             </div>
-            ${canEditItems() ? `
+            ${dayEditable ? `
               <button id="sh-edit" class="mt-3 w-full py-2.5 rounded-xl text-xs text-stone hover:text-sumi hover:bg-paper transition">
                 ✏️ 編輯此行程詳細資料
               </button>
             ` : `
-              <div class="mt-3 text-center text-[11px] text-stone">👁️ 僅限檢視模式：打卡將安全儲存於本機瀏覽器</div>
+              <div class="mt-3 text-center text-[11px] text-stone">🔒 ${getMyRole() === "viewer" ? "僅限檢視模式" : `Day ${item.day} 已被主控者鎖定編輯`}：打卡將安全儲存於本機瀏覽器</div>
             `}
           </div>
         </div>
@@ -2017,7 +2245,7 @@ Day 3 晚間行程：
         closeBottomSheet();
         await handleCheckOff(item.id);
       };
-      if (canEditItems()) {
+      if (dayEditable) {
         document.getElementById("sh-edit").onclick = () => {
           closeBottomSheet();
           openItemModal(item);
@@ -2026,10 +2254,14 @@ Day 3 晚間行程：
     }
 
     // =========================================================================
-    // 12. QUICK ITEM ACTIONS
+    // 13. QUICK ITEM ACTIONS
     // =========================================================================
     async function cycleItemStatus(itemId) {
+      const target = (state.room.items || []).find(it => it.id === itemId);
+      if (!target) return;
       if (!canEditItems()) return showToast("僅限檢視模式無法變更預約狀態", "warn");
+      if (!canEditDay(target.day)) return showToast(`Day ${target.day} 已被主控者鎖定，無法變更預約狀態`, "warn");
+
       const items = (state.room.items || []).map(it => {
         if (it.id !== itemId) return it;
         const next = STATUS_ORDER[(STATUS_ORDER.indexOf(it.status) + 1) % STATUS_ORDER.length];
@@ -2039,7 +2271,9 @@ Day 3 晚間行程：
     }
 
     async function handleCheckOff(itemId) {
-      if (getMyRole() === "viewer") {
+      const target = (state.room.items || []).find(it => it.id === itemId);
+      if (!target) return;
+      if (getMyRole() === "viewer" || !canEditDay(target.day)) {
         const next = toggleLocalChecked(state.roomId, itemId);
         if (next) state.lastStampedId = itemId;
         showToast(next ? "已蓋上「済」章（本機個人打卡）" : "已取消本機個人打卡", "info");
@@ -2064,7 +2298,263 @@ Day 3 晚間行程：
     }
 
     // =========================================================================
-    // 13. RENDERING VIEWS
+    // 13.5 PDF EXPORT ENGINE (html2pdf.js + Japanese Editorial A4 Layout + Print Fallback)
+    // =========================================================================
+    function buildItineraryPdfHtml(room) {
+      const items = (room.items || []).slice();
+      const maxDays = Math.max(1, Number(room.daysCount || 5));
+      const cur = getRoomCurrency(room);
+      const base = getRoomBaseCurrency(room);
+      const rate = getRoomRate(room);
+      const budgetBase = Number(room.budgetBase ?? room.budgetTwd ?? 45000);
+      const totalForeign = items.reduce((s, it) => s + getItemCost(it), 0);
+      const totalBase = Math.round(totalForeign * rate);
+      const confirmedCount = items.filter(i => i.status === "confirmed").length;
+      const confirmPct = items.length ? Math.round((confirmedCount / items.length) * 100) : 0;
+      const exportTime = new Date().toLocaleString("zh-TW", { hour12: false });
+
+      const catTotals = {};
+      Object.keys(CATEGORY_META).forEach(k => catTotals[k] = 0);
+      items.forEach(it => {
+        const c = normalizeCategory(it.category);
+        catTotals[c] = (catTotals[c] || 0) + getItemCost(it);
+      });
+
+      const ticketItems = items
+        .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeCategory(it.category)))
+        .sort((a, b) => (a.day - b.day) || ((timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)));
+
+      const dayBlocksHtml = Array.from({ length: maxDays }, (_, idx) => idx + 1).map(dayNum => {
+        const di = getDayDateInfo(room.startDate, dayNum);
+        const dayItems = items
+          .filter(it => Number(it.day) === dayNum)
+          .sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
+        const dayTotal = dayItems.reduce((s, it) => s + getItemCost(it), 0);
+
+        return `
+          <div style="margin-bottom:20px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#3A546D;color:#FAF8F5;border-radius:10px;margin-bottom:10px;page-break-after:avoid;break-after:avoid;">
+              <div style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:14px;">
+                DAY ${dayNum} · ${escapeHtml(di.full)}
+              </div>
+              <div style="font-family:'DM Mono',monospace;font-size:11px;opacity:0.9;">
+                ${dayItems.length} 項行程 · 小計 ${escapeHtml(formatMoney(dayTotal, cur))}${cur !== base ? ` (≈ ${escapeHtml(formatMoney(Math.round(dayTotal * rate), base))})` : ""}
+              </div>
+            </div>
+            ${dayItems.length === 0 ? `
+              <div style="padding:14px;border:1px dashed #D8CEB8;border-radius:10px;text-align:center;font-size:12px;color:#78716C;background:#FFFDF9;">
+                本日尚未安排行程
+              </div>
+            ` : dayItems.map(it => {
+              const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+              const st = STATUS_META[it.status] || STATUS_META.onsite;
+              const cost = getItemCost(it);
+              const statusColor = it.status === "confirmed" ? "#3D6B5E" : (it.status === "pending" ? "#C68B3C" : "#78716C");
+              const statusBg = it.status === "confirmed" ? "rgba(61,107,94,0.12)" : (it.status === "pending" ? "rgba(198,139,60,0.15)" : "#F3EDE2");
+              return `
+                <div style="background:#FFFDF9;border:1px solid #E8E1D5;border-radius:10px;padding:10px 14px;margin-bottom:8px;page-break-inside:avoid;break-inside:avoid;">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+                    <div style="flex:1;min-width:0;">
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px;">
+                        <span style="font-family:'DM Mono',monospace;font-size:12px;font-weight:700;color:#3A546D;">${escapeHtml(it.startTime)} – ${escapeHtml(it.endTime)}</span>
+                        <span style="font-size:10px;padding:2px 7px;border-radius:6px;background:#F3EDE2;border:1px solid #E8E1D5;color:#2C2A29;">${cat.icon} ${cat.label}</span>
+                        <span style="font-size:10px;padding:2px 7px;border-radius:6px;background:${statusBg};color:${statusColor};font-weight:600;">${st.label}</span>
+                        ${it.bookingRef ? `<span style="font-family:'DM Mono',monospace;font-size:10px;padding:2px 7px;border-radius:6px;background:#FAF8F5;border:1px solid #D8CEB8;color:#C85A32;font-weight:700;">代號：${escapeHtml(it.bookingRef)}</span>` : ""}
+                      </div>
+                      <div style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:13.5px;color:#2C2A29;">${escapeHtml(it.title)}</div>
+                      ${it.location ? `<div style="font-size:11px;color:#78716C;margin-top:2px;">📍 ${escapeHtml(it.location)}</div>` : ""}
+                      ${it.notes ? `<div style="font-size:11px;color:#57534E;margin-top:4px;padding-top:4px;border-top:1px dashed #E8E1D5;line-height:1.5;">📝 ${escapeHtml(it.notes)}</div>` : ""}
+                    </div>
+                    <div style="text-align:right;white-space:nowrap;">
+                      <div style="font-family:'DM Mono',monospace;font-size:12.5px;font-weight:700;color:#2C2A29;">${escapeHtml(formatMoney(cost, cur))}</div>
+                      ${cur !== base && cost > 0 ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:#78716C;">≈ ${escapeHtml(formatMoney(Math.round(cost * rate), base))}</div>` : ""}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div id="tabinote-pdf-doc" style="font-family:'Noto Sans TC',sans-serif;color:#2C2A29;background:#FAF8F5;padding:22px 24px;box-sizing:border-box;width:100%;">
+          <!-- 頂部手帳標題區 -->
+          <div style="background:#3A546D;color:#FAF8F5;border-radius:14px;padding:20px 24px;margin-bottom:18px;page-break-inside:avoid;break-inside:avoid;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+              <div>
+                <div style="font-family:'DM Mono',monospace;font-size:10px;letter-spacing:0.12em;opacity:0.8;text-transform:uppercase;">TABINOTE TRAVEL JOURNAL · 完整行程手帳</div>
+                <h1 style="font-family:'Noto Serif TC',serif;font-size:22px;font-weight:900;margin:6px 0 4px 0;line-height:1.3;">${escapeHtml(room.title)}</h1>
+                ${room.subtitle ? `<div style="font-size:12px;opacity:0.88;">${escapeHtml(room.subtitle)}</div>` : ""}
+              </div>
+              <div style="text-align:right;font-family:'DM Mono',monospace;font-size:11px;background:rgba(255,255,255,0.12);padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);">
+                <div style="font-size:10px;opacity:0.8;">ROOM CODE</div>
+                <div style="font-size:14px;font-weight:700;letter-spacing:0.12em;">${escapeHtml(state.roomId || "")}</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.2);font-size:11px;">
+              <span>📅 旅遊日期：${escapeHtml(getTripDateRangeText(room.startDate, maxDays))}（共 ${maxDays} 天）</span>
+              <span>💱 幣別匯率：${cur === base ? `${cur} (1:1)` : `1 ${cur} ≈ ${formatRateDisplay(rate)} ${base}`}</span>
+              <span>🕒 匯出時間：${escapeHtml(exportTime)}</span>
+            </div>
+          </div>
+
+          <!-- 行程總覽與預算摘要卡 -->
+          <div style="background:#FFFDF9;border:1px solid #E8E1D5;border-radius:12px;padding:16px 18px;margin-bottom:20px;page-break-inside:avoid;break-inside:avoid;">
+            <div style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:14px;margin-bottom:10px;color:#2C2A29;border-left:3px solid #C85A32;padding-left:8px;">行程總覽與預算摘要</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px;">
+              <div style="background:#FAF8F5;border:1px solid #E8E1D5;border-radius:8px;padding:10px;">
+                <div style="font-size:10px;color:#78716C;">總預算 (${base})</div>
+                <div style="font-family:'DM Mono',monospace;font-size:14px;font-weight:700;margin-top:2px;">${escapeHtml(formatMoney(budgetBase, base))}</div>
+              </div>
+              <div style="background:#FAF8F5;border:1px solid #E8E1D5;border-radius:8px;padding:10px;">
+                <div style="font-size:10px;color:#78716C;">已排定花費</div>
+                <div style="font-family:'DM Mono',monospace;font-size:13px;font-weight:700;color:#C85A32;margin-top:2px;">${escapeHtml(formatMoney(totalForeign, cur))}</div>
+                ${cur !== base ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:#78716C;">≈ ${escapeHtml(formatMoney(totalBase, base))}</div>` : ""}
+              </div>
+              <div style="background:#FAF8F5;border:1px solid #E8E1D5;border-radius:8px;padding:10px;">
+                <div style="font-size:10px;color:#78716C;">總行程數</div>
+                <div style="font-family:'DM Mono',monospace;font-size:14px;font-weight:700;margin-top:2px;">${items.length} 項</div>
+              </div>
+              <div style="background:#FAF8F5;border:1px solid #E8E1D5;border-radius:8px;padding:10px;">
+                <div style="font-size:10px;color:#78716C;">預約確認進度</div>
+                <div style="font-family:'DM Mono',monospace;font-size:14px;font-weight:700;color:#3D6B5E;margin-top:2px;">${confirmedCount}/${items.length} (${confirmPct}%)</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px dashed #E8E1D5;font-size:11px;">
+              ${Object.entries(CATEGORY_META).map(([k, meta]) => {
+                const val = catTotals[k] || 0;
+                const pct = totalForeign ? Math.round((val / totalForeign) * 100) : 0;
+                return `<span style="background:#F3EDE2;padding:4px 9px;border-radius:6px;color:#2C2A29;">${meta.icon} ${meta.label}：<strong style="font-family:'DM Mono',monospace;">${escapeHtml(formatMoney(val, cur))}</strong> (${pct}%)</span>`;
+              }).join("")}
+            </div>
+          </div>
+
+          <!-- 每日完整行程表 -->
+          <div style="margin-bottom:22px;">
+            <div style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:15px;margin-bottom:12px;color:#2C2A29;border-left:3px solid #3A546D;padding-left:8px;">每日完整行程表</div>
+            ${dayBlocksHtml}
+          </div>
+
+          <!-- 重要票券與預約憑證彙整表 -->
+          <div style="background:#FFFDF9;border:1px solid #E8E1D5;border-radius:12px;padding:16px 18px;page-break-inside:avoid;break-inside:avoid;">
+            <div style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:14px;margin-bottom:10px;color:#2C2A29;border-left:3px solid #3D6B5E;padding-left:8px;">重要票券與預約憑證彙整表 (${ticketItems.length} 筆)</div>
+            ${ticketItems.length === 0 ? `
+              <div style="font-size:12px;color:#78716C;text-align:center;padding:12px;">目前尚無票券或預約代號資料</div>
+            ` : `
+              <table style="width:100%;border-collapse:collapse;font-size:11px;">
+                <thead>
+                  <tr style="background:#F3EDE2;color:#2C2A29;text-align:left;">
+                    <th style="padding:7px 8px;border:1px solid #E8E1D5;">日期 / 時間</th>
+                    <th style="padding:7px 8px;border:1px solid #E8E1D5;">類別</th>
+                    <th style="padding:7px 8px;border:1px solid #E8E1D5;">項目名稱</th>
+                    <th style="padding:7px 8px;border:1px solid #E8E1D5;">預約代號</th>
+                    <th style="padding:7px 8px;border:1px solid #E8E1D5;">狀態</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ticketItems.map(it => {
+                    const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+                    const st = STATUS_META[it.status] || STATUS_META.onsite;
+                    return `
+                      <tr style="page-break-inside:avoid;break-inside:avoid;">
+                        <td style="padding:7px 8px;border:1px solid #E8E1D5;font-family:'DM Mono',monospace;white-space:nowrap;">Day ${it.day} · ${escapeHtml(it.startTime)}</td>
+                        <td style="padding:7px 8px;border:1px solid #E8E1D5;white-space:nowrap;">${cat.icon} ${cat.label}</td>
+                        <td style="padding:7px 8px;border:1px solid #E8E1D5;font-weight:600;">${escapeHtml(it.title)}</td>
+                        <td style="padding:7px 8px;border:1px solid #E8E1D5;font-family:'DM Mono',monospace;color:#C85A32;font-weight:700;">${escapeHtml(it.bookingRef || "—")}</td>
+                        <td style="padding:7px 8px;border:1px solid #E8E1D5;white-space:nowrap;">${st.label}</td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function openPrintFallbackWindow(pdfHtml, docTitle) {
+      const win = window.open("", "_blank");
+      if (!win) {
+        showToast("瀏覽器封鎖了列印預覽視窗，請允許彈出視窗後再試一次", "error");
+        return;
+      }
+      win.document.write(`
+        <!DOCTYPE html>
+        <html lang="zh-Hant">
+        <head>
+          <meta charset="UTF-8" />
+          <title>${escapeHtml(docTitle)}</title>
+          <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700;900&display=swap" rel="stylesheet" />
+          <style>
+            @page { size: A4 portrait; margin: 10mm; }
+            body { margin: 0; background: #FAF8F5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            @media print { body { background: #FAF8F5; } }
+          </style>
+        </head>
+        <body>
+          ${pdfHtml}
+          <script>
+            window.onload = function() {
+              setTimeout(function() { window.print(); }, 450);
+            };
+          <\/script>
+        </body>
+        </html>
+      `);
+      win.document.close();
+      showToast("已開啟列印預覽視窗，請選擇「另存為 PDF」", "info");
+    }
+
+    async function exportItineraryToPdf(room) {
+      if (!room) return;
+      const safeTitle = (room.title || "行程").replace(/[\\/:*?"<>|\s]+/g, "_");
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const filename = `TabiNote_${safeTitle}_${todayStr}.pdf`;
+      const pdfHtml = buildItineraryPdfHtml(room);
+
+      if (typeof window.html2pdf !== "function") {
+        showToast("PDF 套件尚未載入完成，自動切換為列印另存 PDF 模式", "warn");
+        openPrintFallbackWindow(pdfHtml, filename);
+        return;
+      }
+
+      showToast("正在排版並產生 PDF 檔案，請稍候…", "info");
+      const host = document.createElement("div");
+      host.style.position = "fixed";
+      host.style.left = "-9999px";
+      host.style.top = "0";
+      host.style.width = "794px";
+      host.style.background = "#FAF8F5";
+      host.innerHTML = pdfHtml;
+      document.body.appendChild(host);
+
+      try {
+        const targetEl = host.firstElementChild;
+        await window.html2pdf()
+          .set({
+            margin: [8, 8, 10, 8],
+            filename,
+            image: { type: "jpeg", quality: 0.96 },
+            html2canvas: { scale: 2, useCORS: true, letterRendering: true, backgroundColor: "#FAF8F5" },
+            jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+            pagebreak: { mode: ["css", "legacy"] }
+          })
+          .from(targetEl)
+          .save();
+        showToast(`📄 已成功匯出 PDF：${filename}`, "success");
+      } catch (err) {
+        console.error("PDF export failed, falling back to print:", err);
+        showToast("直接下載 PDF 發生異常，自動開啟列印預覽視窗供另存 PDF", "warn");
+        openPrintFallbackWindow(pdfHtml, filename);
+      } finally {
+        host.remove();
+      }
+    }
+
+    // =========================================================================
+    // 14. RENDERING VIEWS
     // =========================================================================
     function render() {
       const root = document.getElementById("app");
@@ -2096,14 +2586,14 @@ Day 3 晚間行程：
               </div>
               <h1 class="font-serif text-3xl font-bold tracking-wide">旅行手帳 TabiNote</h1>
               <p class="mt-2 text-sm text-washi/80 leading-relaxed">
-                全球自由行智慧行程規劃、14 國即時線上匯率換算、多人雲端協作與手機隨身旅伴。
+                全球自由行智慧行程規劃、14 國即時線上匯率換算、分日編輯權限控管與手機隨身旅伴。
               </p>
             </div>
 
             <div class="p-7 space-y-5">
               <div class="flex items-center gap-2.5 p-3 rounded-xl bg-washi border border-sand text-xs text-sumi/80">
                 <span class="text-base">🛡️</span>
-                <span>Firebase Auth 強制驗證・支援主控者／共同編輯／僅限檢視權限控管</span>
+                <span>Firebase Auth 強制驗證・支援主控者限制成員可編輯之行程日期</span>
               </div>
 
               ${state.pendingInviteCode ? `
@@ -2135,7 +2625,7 @@ Day 3 晚間行程：
               </div>
 
               <button id="btn-demo-mode" class="w-full py-2.5 px-4 rounded-xl border border-sand hover:bg-paper text-sumi/80 text-xs font-medium transition">
-                🧪 單機預覽體驗模式 (Demo Mode・可模擬切換三種角色)
+                🧪 單機預覽體驗模式 (Demo Mode・可測試分日編輯權限)
               </button>
             </div>
           </div>
@@ -2177,7 +2667,7 @@ Day 3 晚間行程：
                 <span class="text-[11px] font-mono uppercase tracking-wider text-akane font-medium">Create New Trip</span>
                 <h2 class="mt-1 font-serif text-xl font-bold">建立全新旅行行程房間</h2>
                 <p class="mt-2 text-sm text-stone leading-relaxed">
-                  支援東京、首爾、曼谷範本或全球自訂旅程，自動查詢 14 國線上即時匯率，建立後成為「👑 主控者」並可隨時修改設定。
+                  支援東京、首爾、曼谷範本或全球自訂旅程，自動查詢 14 國線上即時匯率，建立後成為「👑 主控者」並可限制成員可編輯日期。
                 </p>
               </div>
               <div class="mt-6">
@@ -2280,6 +2770,7 @@ Day 3 晚間行程：
       const cur = getRoomCurrency(room);
       const base = getRoomBaseCurrency(room);
       const rate = getRoomRate(room);
+      const allowedDays = getMyAllowedDays();
 
       root.innerHTML = `
         ${state.isDemoMode ? `
@@ -2292,6 +2783,9 @@ Day 3 晚間行程：
                 </button>
               `).join("")}
             </div>
+            ${state.demoSimulatedRole === "editor" ? `
+              <span class="text-amber-300 text-[11px]">（目前可編輯：${escapeHtml(formatAllowedDaysSummary(allowedDays, room.startDate))}）</span>
+            ` : ""}
           </div>
         ` : ""}
 
@@ -2331,7 +2825,7 @@ Day 3 晚間行程：
             <div class="flex items-center gap-2">
               <button id="ws-settings" class="px-3 py-1.5 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition">⚙️ 房間設定</button>
               ${canEditItems() ? `
-                <button id="ws-import" class="px-3 py-1.5 rounded-xl bg-akane hover:bg-akane/90 text-white text-xs font-medium transition">✨ AI 智慧匯入</button>
+                <button id="ws-import" ${canEditAnyDay() ? "" : "disabled"} class="px-3 py-1.5 rounded-xl bg-akane hover:bg-akane/90 text-white text-xs font-medium transition disabled:opacity-45 disabled:cursor-not-allowed">✨ AI 智慧匯入</button>
               ` : `
                 <span class="px-3 py-1.5 rounded-xl bg-paper border border-sand text-stone text-xs font-medium">👁️ 僅限檢視模式</span>
               `}
@@ -2391,7 +2885,7 @@ Day 3 晚間行程：
       document.getElementById("ws-back").onclick = leaveWorkspace;
       document.getElementById("ws-copy-code").onclick = () => copyToClipboard(state.roomId, `已複製邀請碼：${state.roomId}`);
       document.getElementById("ws-settings").onclick = openRoomSettingsModal;
-      if (canEditItems()) document.getElementById("ws-import").onclick = openAiImportModal;
+      if (canEditItems() && canEditAnyDay()) document.getElementById("ws-import").onclick = openAiImportModal;
       document.querySelectorAll(".ws-tab").forEach(btn => {
         btn.onclick = () => { state.activeTab = btn.dataset.tab; render(); };
       });
@@ -2403,7 +2897,7 @@ Day 3 晚間行程：
       else if (state.activeTab === "owner") renderOwnerTab(mainEl, room);
     }
 
-    // --- TAB 1: TRAVEL DASHBOARD ---
+    // --- TAB 1: TRAVEL DASHBOARD (With Date-Scoped Permission Enforcement) ---
     function renderDashboardTab(container, room, conflicts) {
       const items = room.items || [];
       const cur = getRoomCurrency(room);
@@ -2435,8 +2929,30 @@ Day 3 晚間行程：
       const conflictIds = new Set();
       conflicts.forEach(c => { conflictIds.add(c.a.id); conflictIds.add(c.b.id); });
 
+      const myRole = getMyRole();
+      const allowedDays = getMyAllowedDays();
+      const canAddToday = canEditItems() && (state.selectedDay === 0 ? allowedDays.length > 0 : canEditDay(state.selectedDay));
+
       container.innerHTML = `
         <div class="space-y-6">
+          <!-- Editor Date-Scoped Permission Status Banner -->
+          ${myRole === "editor" ? `
+            <div class="p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${allowedDays.length > 0 ? "bg-indigo/5 border-indigo/25 text-indigo" : "bg-akane/10 border-akane/30 text-akane"}">
+              <div class="flex items-center gap-2.5 text-xs sm:text-sm font-medium">
+                <span>${allowedDays.length > 0 ? "📅" : "🔒"}</span>
+                <span>
+                  ${allowedDays.length > 0
+                    ? `共同編輯日期權限：主控者已授權您編輯 <strong>${escapeHtml(formatAllowedDaysSummary(allowedDays, room.startDate))}</strong>，其餘標示 🔒 之日期僅供檢視。`
+                    : "主控者目前已鎖定所有日期的編輯權限，您目前僅可瀏覽行程內容。"
+                  }
+                </span>
+              </div>
+              <span class="font-mono text-[11px] px-2.5 py-1 rounded-full bg-ivory border border-sand text-sumi">
+                開放 ${allowedDays.length} / ${maxDays} 天
+              </span>
+            </div>
+          ` : ""}
+
           <!-- 4 KPI Cards -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div class="bg-ivory border border-sand rounded-2xl p-4 shadow-editorial">
@@ -2487,22 +3003,28 @@ Day 3 晚間行程：
                 <span>自動偵測到時間重疊衝突（共 ${conflicts.length} 組）</span>
               </div>
               <div class="space-y-2">
-                ${conflicts.map(c => `
-                  <div class="bg-ivory border border-akane/25 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
-                    <div>
-                      <span class="font-mono font-bold text-akane mr-2">Day ${c.day} (${getDayDateInfo(room.startDate, c.day).short})</span>
-                      <strong>${escapeHtml(c.a.title)}</strong> <span class="font-mono text-stone">(${c.a.startTime}–${c.a.endTime})</span>
-                      <span class="mx-1.5 text-akane">⚡</span>
-                      <strong>${escapeHtml(c.b.title)}</strong> <span class="font-mono text-stone">(${c.b.startTime}–${c.b.endTime})</span>
+                ${conflicts.map(c => {
+                  const canFixThis = canEditDay(c.day);
+                  return `
+                    <div class="bg-ivory border border-akane/25 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+                      <div>
+                        <span class="font-mono font-bold text-akane mr-2">Day ${c.day} (${getDayDateInfo(room.startDate, c.day).short})</span>
+                        <strong>${escapeHtml(c.a.title)}</strong> <span class="font-mono text-stone">(${c.a.startTime}–${c.a.endTime})</span>
+                        <span class="mx-1.5 text-akane">⚡</span>
+                        <strong>${escapeHtml(c.b.title)}</strong> <span class="font-mono text-stone">(${c.b.startTime}–${c.b.endTime})</span>
+                      </div>
+                      ${canFixThis
+                        ? `<button data-fix="${escapeHtml(c.a.id)}" class="btn-fix-conflict px-3 py-1.5 rounded-lg bg-akane text-white text-xs font-medium hover:bg-akane/90 transition">定位並修正</button>`
+                        : `<span class="text-xs text-stone">🔒 Day ${c.day} 已鎖定（請通知主控者調整）</span>`
+                      }
                     </div>
-                    ${canEditItems() ? `<button data-fix="${escapeHtml(c.a.id)}" class="btn-fix-conflict px-3 py-1.5 rounded-lg bg-akane text-white text-xs font-medium hover:bg-akane/90 transition">定位並修正</button>` : ""}
-                  </div>
-                `).join("")}
+                  `;
+                }).join("")}
               </div>
             </div>
           ` : ""}
 
-          <!-- Day Tabs -->
+          <!-- Day Tabs with Lock Indicators -->
           <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
             <button data-day="0" class="dash-day-btn px-4 py-2 rounded-xl text-xs font-medium border whitespace-nowrap transition ${state.selectedDay === 0 ? "bg-sumi text-washi border-sumi" : "bg-ivory text-stone border-sand hover:bg-paper"}">
               全部天數 (${items.length})
@@ -2510,9 +3032,11 @@ Day 3 晚間行程：
             ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
               const di = getDayDateInfo(room.startDate, d);
               const cnt = items.filter(it => Number(it.day) === d).length;
+              const lockedForEditor = myRole === "editor" && !canEditDay(d);
               return `
-                <button data-day="${d}" class="dash-day-btn px-3.5 py-2 rounded-xl text-xs font-medium border whitespace-nowrap transition ${state.selectedDay === d ? "bg-sumi text-washi border-sumi" : "bg-ivory text-stone border-sand hover:bg-paper"}">
-                  <span class="font-mono font-bold">Day ${d}</span> <span class="opacity-80">${di.short}</span> <span class="ml-1 opacity-60">(${cnt})</span>
+                <button data-day="${d}" class="dash-day-btn px-3.5 py-2 rounded-xl text-xs font-medium border whitespace-nowrap transition flex items-center gap-1 ${state.selectedDay === d ? "bg-sumi text-washi border-sumi" : "bg-ivory text-stone border-sand hover:bg-paper"}">
+                  ${lockedForEditor ? `<span title="主控者已鎖定此日期編輯">🔒</span>` : ""}
+                  <span class="font-mono font-bold">Day ${d}</span> <span class="opacity-80">${di.short}</span> <span class="opacity-60">(${cnt})</span>
                 </button>
               `;
             }).join("")}
@@ -2532,7 +3056,11 @@ Day 3 晚間行程：
                     ${STATUS_ORDER.map(s => `<option value="${s}" ${state.filterStatus === s ? "selected" : ""}>${STATUS_META[s].label}</option>`).join("")}
                   </select>
                 </div>
-                ${canEditItems() ? `<button id="btn-add-item" class="px-4 py-1.5 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition">＋ 新增行程</button>` : ""}
+                ${canEditItems() ? (
+                  canAddToday
+                    ? `<button id="btn-add-item" class="px-4 py-1.5 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition">＋ 新增行程</button>`
+                    : `<span class="px-3 py-1.5 rounded-xl bg-paper border border-sand text-stone text-xs font-medium">🔒 ${state.selectedDay > 0 ? `Day ${state.selectedDay} 已鎖定編輯` : "所有日期皆已鎖定"}</span>`
+                ) : ""}
               </div>
 
               <div class="space-y-3">
@@ -2543,6 +3071,9 @@ Day 3 晚間行程：
                   const st = STATUS_META[it.status] || STATUS_META.onsite;
                   const di = getDayDateInfo(room.startDate, it.day);
                   const cost = getItemCost(it);
+                  const rowEditable = canEditDay(it.day);
+                  const rowLockedForEditor = myRole === "editor" && !rowEditable;
+
                   return `
                     <div class="bg-ivory border ${conflictIds.has(it.id) ? "border-akane/60 ring-1 ring-akane/20" : "border-sand"} rounded-2xl p-4 shadow-editorial hover:border-indigo/40 transition animate-fade-up" style="animation-delay:${Math.min(idx * 35, 220)}ms">
                       <div class="flex flex-wrap items-start justify-between gap-3">
@@ -2552,6 +3083,7 @@ Day 3 晚間行程：
                             <span class="font-mono text-stone">${it.startTime} – ${it.endTime}</span>
                             <span class="px-2 py-0.5 rounded border text-[11px] ${cat.badge}">${cat.icon} ${cat.label}</span>
                             ${conflictIds.has(it.id) ? `<span class="text-[11px] font-medium text-akane">⚡ 時段重疊</span>` : ""}
+                            ${rowLockedForEditor ? `<span class="text-[11px] px-2 py-0.5 rounded bg-paper border border-sand text-stone">🔒 主控者已鎖定此日期</span>` : ""}
                           </div>
                           <h4 class="mt-1.5 font-serif text-base font-bold text-sumi">${escapeHtml(it.title)}</h4>
                           ${it.location ? `<div class="mt-0.5 text-xs text-stone">📍 ${escapeHtml(it.location)}</div>` : ""}
@@ -2562,10 +3094,10 @@ Day 3 晚間行程：
                             ${cur !== base && cost > 0 ? `<div class="font-mono text-[10px] text-stone">≈ ${formatMoney(cost * rate, base)}</div>` : ""}
                           </div>
                           <div class="flex items-center gap-1.5">
-                            <button data-cycle="${escapeHtml(it.id)}" ${canEditItems() ? "" : "disabled"} class="btn-cycle-status px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${st.badge} ${canEditItems() ? "hover:opacity-80" : "opacity-85 cursor-default"}">
-                              ${st.label}${canEditItems() ? " ↻" : ""}
+                            <button data-cycle="${escapeHtml(it.id)}" ${rowEditable ? "" : "disabled"} class="btn-cycle-status px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${st.badge} ${rowEditable ? "hover:opacity-80" : "opacity-80 cursor-not-allowed"}">
+                              ${st.label}${rowEditable ? " ↻" : ""}
                             </button>
-                            ${canEditItems() ? `<button data-edit="${escapeHtml(it.id)}" class="btn-edit-item px-2.5 py-1 rounded-lg border border-sand hover:bg-paper text-[11px] font-medium transition">編輯</button>` : ""}
+                            ${rowEditable ? `<button data-edit="${escapeHtml(it.id)}" class="btn-edit-item px-2.5 py-1 rounded-lg border border-sand hover:bg-paper text-[11px] font-medium transition">編輯</button>` : ""}
                           </div>
                         </div>
                       </div>
@@ -2575,7 +3107,7 @@ Day 3 晚間行程：
               </div>
             </div>
 
-            <!-- Right 1/3: 5-Category Budget Breakdown -->
+            <!-- Right 1/3: 5-Category Budget Breakdown & Tools -->
             <div class="space-y-4">
               <div class="bg-ivory border border-sand rounded-2xl p-5 shadow-editorial space-y-4">
                 <h3 class="font-serif text-base font-bold">五大分類預算佔比</h3>
@@ -2600,12 +3132,18 @@ Day 3 晚間行程：
 
               <div class="bg-ivory border border-sand rounded-2xl p-5 shadow-editorial space-y-3">
                 <h3 class="font-serif text-base font-bold">快速工具</h3>
+                ${isOwner() ? `
+                  <button id="dash-open-date-perm" class="w-full py-2.5 px-4 rounded-xl border border-indigo/30 bg-indigo/5 hover:bg-indigo/10 text-indigo text-xs font-medium transition text-left flex items-center justify-between">
+                    <span>📅 設定成員可編輯行程日期限制</span>
+                    <span>→</span>
+                  </button>
+                ` : ""}
                 <button id="dash-open-settings" class="w-full py-2.5 px-4 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition text-left flex items-center justify-between">
                   <span>⚙️ 修改行程名稱、日期、幣別與匯率</span>
                   <span>→</span>
                 </button>
-                <button id="dash-export-json" class="w-full py-2.5 px-4 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition text-left flex items-center justify-between">
-                  <span>⬇️ 匯出完整行程 JSON 備份檔</span>
+                <button id="dash-export-pdf" class="w-full py-2.5 px-4 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition text-left flex items-center justify-between">
+                  <span>📄 匯出完整行程 PDF 檔</span>
                   <span>→</span>
                 </button>
               </div>
@@ -2621,36 +3159,33 @@ Day 3 晚間行程：
       });
       document.getElementById("f-cat").onchange = (e) => { state.filterCategory = e.target.value; render(); };
       document.getElementById("f-status").onchange = (e) => { state.filterStatus = e.target.value; render(); };
-      if (canEditItems()) {
-        document.getElementById("btn-add-item").onclick = () => openItemModal(null);
-        document.querySelectorAll(".btn-fix-conflict").forEach(btn => {
-          btn.onclick = () => {
-            const t = items.find(i => i.id === btn.dataset.fix);
-            if (t) openItemModal(t);
-          };
-        });
-        document.querySelectorAll(".btn-cycle-status").forEach(btn => {
-          btn.onclick = () => cycleItemStatus(btn.dataset.cycle);
-        });
-        document.querySelectorAll(".btn-edit-item").forEach(btn => {
-          btn.onclick = () => {
-            const t = items.find(i => i.id === btn.dataset.edit);
-            if (t) openItemModal(t);
-          };
-        });
-      }
+
+      const addBtn = document.getElementById("btn-add-item");
+      if (addBtn) addBtn.onclick = () => openItemModal(null);
+
+      document.querySelectorAll(".btn-fix-conflict").forEach(btn => {
+        btn.onclick = () => {
+          const t = items.find(i => i.id === btn.dataset.fix);
+          if (t) openItemModal(t);
+        };
+      });
+      document.querySelectorAll(".btn-cycle-status").forEach(btn => {
+        btn.onclick = () => cycleItemStatus(btn.dataset.cycle);
+      });
+      document.querySelectorAll(".btn-edit-item").forEach(btn => {
+        btn.onclick = () => {
+          const t = items.find(i => i.id === btn.dataset.edit);
+          if (t) openItemModal(t);
+        };
+      });
+
+      const datePermBtn = document.getElementById("dash-open-date-perm");
+      if (datePermBtn) datePermBtn.onclick = () => { state.activeTab = "members"; render(); };
       document.getElementById("dash-open-settings").onclick = openRoomSettingsModal;
-      document.getElementById("dash-export-json").onclick = () => {
-        const blob = new Blob([JSON.stringify(room, null, 2)], { type: "application/json" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `tabinote-${state.roomId}.json`;
-        a.click();
-        showToast("已下載 JSON 備份檔", "success");
-      };
+      document.getElementById("dash-export-pdf").onclick = () => exportItineraryToPdf(room);
     }
 
-    // --- TAB 2: MOBILE TRAVEL GUIDE (with Multi-Currency Live Converter) ---
+    // --- TAB 2: MOBILE TRAVEL GUIDE ---
     function renderMobileTab(container, room) {
       const items = room.items || [];
       const roomCur = getRoomCurrency(room);
@@ -2669,6 +3204,7 @@ Day 3 晚間行程：
       const ticketItems = items.filter(i => i.bookingRef || ["hotel", "transport"].includes(normalizeCategory(i.category)));
 
       const baseVal = Math.round(Number(state.convForeign || 0) * Number(convRate || 1));
+      const isLocalOnlyCheck = getMyRole() === "viewer" || !canEditDay(state.mobileDay);
 
       container.innerHTML = `
         <div class="max-w-md mx-auto sm:border sm:border-sand sm:rounded-[2.2rem] sm:bg-washi sm:p-4 sm:shadow-float space-y-5 pb-10">
@@ -2684,7 +3220,7 @@ Day 3 晚間行程：
 
             <div class="mt-4">
               <div class="flex justify-between text-xs mb-1.5">
-                <span class="text-washi/80">今日打卡進度 ${getMyRole() === "viewer" ? "(本機個人)" : ""}</span>
+                <span class="text-washi/80">今日打卡進度 ${isLocalOnlyCheck ? "(本機個人)" : ""}</span>
                 <span class="font-mono font-medium">${doneCount} / ${dayItems.length} (${progressPct}%)</span>
               </div>
               <div class="h-2 bg-washi/20 rounded-full overflow-hidden">
@@ -2693,7 +3229,7 @@ Day 3 晚間行程：
             </div>
           </div>
 
-          <!-- Upgraded Multi-Currency Live Exchange Rate Converter -->
+          <!-- Multi-Currency Live Exchange Rate Converter -->
           <div class="bg-ivory border border-sand rounded-2xl p-4 shadow-editorial space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 text-xs font-bold text-sumi">
@@ -2712,7 +3248,6 @@ Day 3 晚間行程：
               </span>
             </div>
 
-            <!-- Two-way inputs -->
             <div class="grid grid-cols-11 items-center gap-1.5">
               <div class="col-span-5 relative">
                 <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-stone">${convMeta.symbol.trim()}</span>
@@ -2725,7 +3260,6 @@ Day 3 晚間行程：
               </div>
             </div>
 
-            <!-- Smart Quick Amount Pills -->
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex gap-1.5">
                 ${(convMeta.quick || [100, 500, 1000]).map(q => `
@@ -2825,7 +3359,6 @@ Day 3 晚間行程：
 
       state.lastStampedId = null;
 
-      // Converter interactions
       const inForeign = document.getElementById("mob-in-foreign");
       const inBase = document.getElementById("mob-in-base");
       inForeign.oninput = () => {
@@ -2900,7 +3433,7 @@ Day 3 晚間行程：
       });
     }
 
-    // --- TAB 3: MEMBER PERMISSION MANAGEMENT PANEL ---
+    // --- TAB 3: MEMBER PERMISSION & DATE-SCOPED ACCESS MANAGEMENT PANEL ---
     function renderMembersTab(container, room) {
       const owner = isOwner();
       const memberList = Object.values(room.members || {}).sort((a, b) => {
@@ -2910,9 +3443,13 @@ Day 3 晚間行程：
       const bannedUids = room.bannedUids || [];
       const bannedInfo = room.bannedInfo || {};
       const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomId}`;
+      const allDays = getAllRoomDays(room);
+      const restrictGlobal = room.restrictEditorDays === true;
+      const globalAllowed = Array.isArray(room.editorAllowedDays) ? room.editorAllowedDays.map(Number) : [];
 
       container.innerHTML = `
         <div class="space-y-6">
+          <!-- Invite & Default Role Card -->
           <div class="bg-ivory border border-sand rounded-2xl p-6 shadow-editorial">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div>
@@ -2941,40 +3478,149 @@ Day 3 晚間行程：
             </div>
           </div>
 
+          <!-- NEW CORE FEATURE: Global Editor Editable Dates Policy -->
+          <div class="bg-ivory border border-sand rounded-2xl p-6 shadow-editorial space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-base">📅</span>
+                  <h3 class="font-serif text-lg font-bold">共同編輯者可編輯行程日期限制</h3>
+                </div>
+                <p class="mt-1 text-xs text-stone leading-relaxed">
+                  主控者可限制「共同編輯（Editor）」角色在管理後台僅能新增、修改或刪除特定日期的行程（例如鎖定首尾日航班住宿，僅開放自由活動日供旅伴填寫）。
+                </p>
+              </div>
+
+              <div class="inline-flex bg-paper p-1 rounded-xl border border-sand shrink-0">
+                <button id="btn-global-date-all" ${owner ? "" : "disabled"} class="px-3 py-1.5 rounded-lg text-xs font-medium transition ${!restrictGlobal ? "bg-ivory text-sumi shadow-xs" : "text-stone"} ${owner ? "" : "opacity-65 cursor-not-allowed"}">
+                  全部日期皆可編輯
+                </button>
+                <button id="btn-global-date-restrict" ${owner ? "" : "disabled"} class="px-3 py-1.5 rounded-lg text-xs font-medium transition ${restrictGlobal ? "bg-akane text-white shadow-xs" : "text-stone"} ${owner ? "" : "opacity-65 cursor-not-allowed"}">
+                  🔒 限制指定日期
+                </button>
+              </div>
+            </div>
+
+            ${restrictGlobal ? `
+              <div class="p-4 rounded-xl bg-washi border border-sand space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-xs font-bold text-sumi">
+                    勾選「全體編輯者預設」可編輯的日期（已選 <span class="font-mono text-indigo">${globalAllowed.length}</span> / ${allDays.length} 天）：
+                  </div>
+                  ${owner ? `
+                    <div class="flex flex-wrap gap-1.5 text-[11px]">
+                      <button data-preset="all" class="btn-date-preset px-2.5 py-1 rounded-lg bg-ivory border border-sand hover:bg-paper font-medium transition">全選</button>
+                      <button data-preset="middle" class="btn-date-preset px-2.5 py-1 rounded-lg bg-ivory border border-sand hover:bg-paper font-medium transition">僅限自由活動日（排除首尾日）</button>
+                      <button data-preset="none" class="btn-date-preset px-2.5 py-1 rounded-lg bg-ivory border border-sand hover:bg-paper font-medium transition text-akane">全部鎖定</button>
+                    </div>
+                  ` : ""}
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                  ${allDays.map(d => {
+                    const active = globalAllowed.includes(d);
+                    const di = getDayDateInfo(room.startDate, d);
+                    return `
+                      <button data-gday="${d}" ${owner ? "" : "disabled"} class="btn-toggle-gday px-3.5 py-2 rounded-xl border text-xs font-medium transition flex items-center gap-1.5 ${active ? "bg-indigo text-white border-indigo shadow-xs" : "bg-ivory text-stone border-sand hover:bg-paper"} ${owner ? "" : "opacity-75 cursor-not-allowed"}">
+                        <span>${active ? "✓" : "🔒"}</span>
+                        <span class="font-mono font-bold">Day ${d}</span>
+                        <span class="opacity-85">· ${di.short}</span>
+                      </button>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            ` : `
+              <div class="text-xs text-matcha bg-matcha/10 border border-matcha/25 rounded-xl px-4 py-2.5">
+                ✓ 目前房間預設為「全部日期開放編輯」，所有共同編輯者皆可編輯 Day 1 至 Day ${allDays.length}（您仍可在下方針對個別成員設定專屬日期限制）。
+              </div>
+            `}
+          </div>
+
+          <!-- Active Members List with Individual Day Overrides -->
           <div class="bg-ivory border border-sand rounded-2xl p-6 shadow-editorial space-y-4">
             <div class="flex items-center justify-between">
               <h3 class="font-serif text-lg font-bold">目前房間成員 (${memberList.length})</h3>
-              ${!owner ? `<span class="text-xs text-stone">🔒 僅主控者可變更角色或移出成員</span>` : ""}
+              ${!owner ? `<span class="text-xs text-stone">🔒 僅主控者可變更角色、日期或移出成員</span>` : ""}
             </div>
 
             <div class="divide-y divide-sand/70">
               ${memberList.map(m => {
                 const rm = ROLE_META[m.role] || ROLE_META.viewer;
                 const isThisOwner = m.uid === room.ownerUid || m.role === "owner";
+                const isEditorMember = !isThisOwner && m.role === "editor";
+                const hasCustomDays = isEditorMember && m.customDaysEnabled === true;
+                const memberEffectiveDays = getAllowedDaysForMember(m.uid, room);
+
                 return `
-                  <div class="py-4 flex flex-wrap items-center justify-between gap-4">
-                    <div class="flex items-center gap-3 min-w-0">
-                      ${m.photoURL ? `<img src="${escapeHtml(m.photoURL)}" class="w-10 h-10 rounded-full border border-sand shrink-0" />` : `
-                        <div class="w-10 h-10 rounded-full bg-paper border border-sand flex items-center justify-center font-serif font-bold text-indigo shrink-0">
-                          ${escapeHtml((m.name || "旅")[0])}
+                  <div class="py-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                      <div class="flex items-center gap-3 min-w-0">
+                        ${m.photoURL ? `<img src="${escapeHtml(m.photoURL)}" class="w-10 h-10 rounded-full border border-sand shrink-0" />` : `
+                          <div class="w-10 h-10 rounded-full bg-paper border border-sand flex items-center justify-center font-serif font-bold text-indigo shrink-0">
+                            ${escapeHtml((m.name || "旅")[0])}
+                          </div>
+                        `}
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-medium text-sm text-sumi truncate">${escapeHtml(m.name || "旅伴")}</span>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full border font-medium ${rm.badge}">${rm.icon} ${rm.label}</span>
+                            ${isEditorMember ? `
+                              <span class="text-[11px] px-2 py-0.5 rounded-full bg-washi border border-sand text-stone">
+                                📅 可編輯 ${memberEffectiveDays.length}/${allDays.length} 天
+                              </span>
+                            ` : ""}
+                          </div>
+                          <div class="text-xs text-stone truncate">${escapeHtml(m.email || "")} · 加入於 ${m.joinedAt ? new Date(m.joinedAt).toLocaleDateString("zh-TW") : "—"}</div>
                         </div>
-                      `}
-                      <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                          <span class="font-medium text-sm text-sumi truncate">${escapeHtml(m.name || "旅伴")}</span>
-                          <span class="text-[11px] px-2 py-0.5 rounded-full border font-medium ${rm.badge}">${rm.icon} ${rm.label}</span>
-                        </div>
-                        <div class="text-xs text-stone truncate">${escapeHtml(m.email || "")} · 加入於 ${m.joinedAt ? new Date(m.joinedAt).toLocaleDateString("zh-TW") : "—"}</div>
                       </div>
+
+                      ${owner && !isThisOwner ? `
+                        <div class="flex items-center gap-2">
+                          <div class="inline-flex bg-paper p-0.5 rounded-xl border border-sand">
+                            <button data-uid="${escapeHtml(m.uid)}" data-role="editor" class="btn-set-role px-3 py-1.5 rounded-lg text-xs font-medium transition ${m.role === "editor" ? "bg-indigo text-white" : "text-stone hover:text-sumi"}">✏️ 共同編輯</button>
+                            <button data-uid="${escapeHtml(m.uid)}" data-role="viewer" class="btn-set-role px-3 py-1.5 rounded-lg text-xs font-medium transition ${m.role === "viewer" ? "bg-sumi text-washi" : "text-stone hover:text-sumi"}">👁️ 僅限檢視</button>
+                          </div>
+                          <button data-kick="${escapeHtml(m.uid)}" class="btn-kick-member px-3 py-1.5 rounded-xl border border-akane/35 text-akane hover:bg-akane/10 text-xs font-medium transition">移出房間</button>
+                        </div>
+                      ` : ""}
                     </div>
 
-                    ${owner && !isThisOwner ? `
-                      <div class="flex items-center gap-2">
-                        <div class="inline-flex bg-paper p-0.5 rounded-xl border border-sand">
-                          <button data-uid="${escapeHtml(m.uid)}" data-role="editor" class="btn-set-role px-3 py-1.5 rounded-lg text-xs font-medium transition ${m.role === "editor" ? "bg-indigo text-white" : "text-stone hover:text-sumi"}">✏️ 共同編輯</button>
-                          <button data-uid="${escapeHtml(m.uid)}" data-role="viewer" class="btn-set-role px-3 py-1.5 rounded-lg text-xs font-medium transition ${m.role === "viewer" ? "bg-sumi text-washi" : "text-stone hover:text-sumi"}">👁️ 僅限檢視</button>
+                    <!-- Individual Editor Day Assignment Sub-Panel -->
+                    ${isEditorMember ? `
+                      <div class="ml-0 sm:ml-13 p-3.5 rounded-xl bg-washi/90 border border-sand/90 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <div class="text-xs text-stone">
+                            此成員可編輯日期範圍：
+                            <strong class="text-sumi">${hasCustomDays ? "專屬自訂日期" : (restrictGlobal ? "跟隨房間預設限制" : "跟隨房間預設（全部日期）")}</strong>
+                          </div>
+                          ${owner ? `
+                            <div class="inline-flex bg-paper p-0.5 rounded-lg border border-sand text-[11px]">
+                              <button data-muid="${escapeHtml(m.uid)}" data-custom="false" class="btn-m-custom px-2.5 py-1 rounded-md font-medium transition ${!hasCustomDays ? "bg-ivory text-sumi shadow-xs" : "text-stone"}">跟隨房間預設</button>
+                              <button data-muid="${escapeHtml(m.uid)}" data-custom="true" class="btn-m-custom px-2.5 py-1 rounded-md font-medium transition ${hasCustomDays ? "bg-indigo text-white" : "text-stone"}">自訂專屬日期</button>
+                            </div>
+                          ` : ""}
                         </div>
-                        <button data-kick="${escapeHtml(m.uid)}" class="btn-kick-member px-3 py-1.5 rounded-xl border border-akane/35 text-akane hover:bg-akane/10 text-xs font-medium transition">移出房間</button>
+
+                        ${hasCustomDays ? `
+                          <div class="flex flex-wrap gap-1.5 pt-1">
+                            ${allDays.map(d => {
+                              const active = (m.allowedDays || []).map(Number).includes(d);
+                              const di = getDayDateInfo(room.startDate, d);
+                              return `
+                                <button data-muid="${escapeHtml(m.uid)}" data-mday="${d}" ${owner ? "" : "disabled"} class="btn-toggle-mday px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition flex items-center gap-1 ${active ? "bg-matcha text-white border-matcha" : "bg-ivory text-stone border-sand hover:bg-paper"} ${owner ? "" : "opacity-75 cursor-not-allowed"}">
+                                  <span>${active ? "✓" : "🔒"}</span>
+                                  <span class="font-mono font-bold">Day ${d}</span>
+                                  <span class="opacity-85">${di.short}</span>
+                                </button>
+                              `;
+                            }).join("")}
+                          </div>
+                        ` : `
+                          <div class="text-[11px] text-stone">
+                            目前生效日期：${escapeHtml(formatAllowedDaysSummary(memberEffectiveDays, room.startDate))}
+                          </div>
+                        `}
                       </div>
                     ` : ""}
                   </div>
@@ -2983,6 +3629,7 @@ Day 3 晚間行程：
             </div>
           </div>
 
+          <!-- Banned List (Owner Only) -->
           ${owner && bannedUids.length > 0 ? `
             <div class="bg-ivory border border-akane/30 rounded-2xl p-6 shadow-editorial space-y-3">
               <h3 class="font-serif text-base font-bold text-akane">🚫 已移出／封鎖名單 (${bannedUids.length})</h3>
@@ -3012,9 +3659,26 @@ Day 3 晚間行程：
         document.querySelectorAll(".btn-def-role").forEach(btn => {
           btn.onclick = () => updateDefaultRole(btn.dataset.defRole);
         });
+        document.getElementById("btn-global-date-all").onclick = () => toggleGlobalDateRestriction(false);
+        document.getElementById("btn-global-date-restrict").onclick = () => toggleGlobalDateRestriction(true);
+
+        document.querySelectorAll(".btn-date-preset").forEach(btn => {
+          btn.onclick = () => setGlobalAllowedDaysPreset(btn.dataset.preset);
+        });
+        document.querySelectorAll(".btn-toggle-gday").forEach(btn => {
+          btn.onclick = () => toggleGlobalAllowedDay(Number(btn.dataset.gday));
+        });
+
         document.querySelectorAll(".btn-set-role").forEach(btn => {
           btn.onclick = () => changeMemberRole(btn.dataset.uid, btn.dataset.role);
         });
+        document.querySelectorAll(".btn-m-custom").forEach(btn => {
+          btn.onclick = () => toggleMemberCustomDaysMode(btn.dataset.muid, btn.dataset.custom === "true");
+        });
+        document.querySelectorAll(".btn-toggle-mday").forEach(btn => {
+          btn.onclick = () => toggleMemberSpecificDay(btn.dataset.muid, Number(btn.dataset.mday));
+        });
+
         document.querySelectorAll(".btn-kick-member").forEach(btn => {
           btn.onclick = () => kickMember(btn.dataset.kick);
         });
@@ -3044,7 +3708,7 @@ Day 3 晚間行程：
             </div>
             <div class="flex gap-2">
               <button id="own-go-settings" class="px-3 py-1.5 rounded-xl bg-ivory border border-sand hover:bg-paper text-xs font-medium transition">⚙️ 房間設定</button>
-              <button id="own-go-members" class="px-3 py-1.5 rounded-xl bg-ivory border border-sand hover:bg-paper text-xs font-medium transition">👥 成員權限</button>
+              <button id="own-go-members" class="px-3 py-1.5 rounded-xl bg-ivory border border-sand hover:bg-paper text-xs font-medium transition">👥 成員與日期權限</button>
             </div>
           </div>
 
@@ -3098,20 +3762,26 @@ Day 3 晚間行程：
               <div class="space-y-3">
                 ${linkedItems.length === 0 ? `
                   <div class="bg-ivory border border-dashed border-sand rounded-2xl p-8 text-center text-sm text-stone">此文件目前無對應之行程項目</div>
-                ` : linkedItems.map(it => `
-                  <div class="bg-ivory border border-sand rounded-2xl p-4 shadow-editorial flex flex-wrap items-center justify-between gap-3">
-                    <div class="min-w-0 flex-1">
-                      <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <span class="font-mono font-bold text-indigo">Day ${it.day} (${getDayDateInfo(room.startDate, it.day).short})</span>
-                        <span class="font-mono text-stone">${it.startTime}–${it.endTime}</span>
-                        <span class="font-mono text-stone">${formatMoney(getItemCost(it), cur)}</span>
-                        ${it.bookingRef ? `<span class="font-mono bg-paper px-1.5 py-0.5 rounded">#${escapeHtml(it.bookingRef)}</span>` : ""}
+                ` : linkedItems.map(it => {
+                  const rowEditable = canEditDay(it.day);
+                  return `
+                    <div class="bg-ivory border border-sand rounded-2xl p-4 shadow-editorial flex flex-wrap items-center justify-between gap-3">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                          <span class="font-mono font-bold text-indigo">Day ${it.day} (${getDayDateInfo(room.startDate, it.day).short})</span>
+                          <span class="font-mono text-stone">${it.startTime}–${it.endTime}</span>
+                          <span class="font-mono text-stone">${formatMoney(getItemCost(it), cur)}</span>
+                          ${it.bookingRef ? `<span class="font-mono bg-paper px-1.5 py-0.5 rounded">#${escapeHtml(it.bookingRef)}</span>` : ""}
+                        </div>
+                        <div class="mt-1 font-serif font-bold text-sm">${escapeHtml(it.title)}</div>
                       </div>
-                      <div class="mt-1 font-serif font-bold text-sm">${escapeHtml(it.title)}</div>
+                      ${rowEditable
+                        ? `<button data-qedit="${escapeHtml(it.id)}" class="btn-qedit px-3 py-1.5 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition">快速修正</button>`
+                        : `<span class="text-[11px] text-stone">🔒 Day ${it.day} 已鎖定</span>`
+                      }
                     </div>
-                    ${canEditItems() ? `<button data-qedit="${escapeHtml(it.id)}" class="btn-qedit px-3 py-1.5 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition">快速修正</button>` : ""}
-                  </div>
-                `).join("")}
+                  `;
+                }).join("")}
               </div>
             </div>
           </div>
