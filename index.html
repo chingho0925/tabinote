@@ -2940,15 +2940,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
 
     // Mobile Bottom Sheet Detail Drawer
-    function closeBottomSheet() {
-      const root = document.getElementById("sheet-root");
-      const panel = root.querySelector(".bottom-sheet-panel");
-      const backdrop = root.querySelector(".bottom-sheet-backdrop");
-      if (panel) panel.style.transform = "translateY(100%)";
-      if (backdrop) backdrop.style.opacity = "0";
-      setTimeout(() => { root.classList.add("hidden"); root.innerHTML = ""; }, 270);
-    }
-
     function openItemBottomSheet(item) {
       const itemCur = getItemCurrency(item, state.room);
       const base = getRoomBaseCurrency(state.room);
@@ -2978,13 +2969,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
 
             <div class="mt-5 space-y-3 text-sm bg-ivory p-4 rounded-2xl border border-sand">
-              <div class="flex justify-between">
-                <span class="text-stone">預估花費</span>
-                <span class="font-mono font-medium">
-                  ${formatMoney(cost, itemCur)}
-                  ${itemCur !== base && cost > 0 ? `<span class="text-xs text-stone">(≈ ${formatMoney(inBase, base)})</span>` : ""}
-                </span>
-              </div>
+              ${cost > 0 ? `
+                <div class="flex justify-between">
+                  <span class="text-stone">預估花費</span>
+                  <span class="font-mono font-medium">
+                    ${formatMoney(cost, itemCur)}
+                    ${itemCur !== base ? `<span class="text-xs text-stone">(≈ ${formatMoney(inBase, base)})</span>` : ""}
+                  </span>
+                </div>
+              ` : ""}
               <div class="flex justify-between">
                 <span class="text-stone">預約狀態</span>
                 <span class="px-2 py-0.5 rounded border text-xs ${st.badge}">${st.label}</span>
@@ -3265,10 +3258,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                       ${it.location ? `<div style="font-size:11px;color:#78716C;margin-top:2px;">📍 ${escapeHtml(it.location)}</div>` : ""}
                       ${it.notes ? `<div style="font-size:11px;color:#57534E;margin-top:4px;padding-top:4px;border-top:1px dashed #E8E1D5;line-height:1.5;">📝 ${escapeHtml(it.notes)}</div>` : ""}
                     </div>
-                    <div style="text-align:right;white-space:nowrap;">
-                      <div style="font-family:'DM Mono',monospace;font-size:12.5px;font-weight:700;color:#2C2A29;">${escapeHtml(formatMoney(cost, itemCur))}</div>
-                      ${itemCur !== base && cost > 0 ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:#78716C;">≈ ${escapeHtml(formatMoney(inBase, base))}</div>` : ""}
-                    </div>
+                    ${cost > 0 ? `
+                      <div style="text-align:right;white-space:nowrap;">
+                        <div style="font-family:'DM Mono',monospace;font-size:12.5px;font-weight:700;color:#2C2A29;">${escapeHtml(formatMoney(cost, itemCur))}</div>
+                        ${itemCur !== base ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:#78716C;">≈ ${escapeHtml(formatMoney(inBase, base))}</div>` : ""}
+                      </div>
+                    ` : ""}
                   </div>
                 </div>
               `;
@@ -3778,7 +3773,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <button class="btn" onclick="closeSheet()">✕</button>
         </div>
         <div class="detail-box">
-          <div class="detail-row"><span style="color:var(--stone);">預估花費</span><span class="mono" style="font-weight:700;">\${esc(fmtMoney(item.cost, item.costCurrency))}\${item.cost > 0 && item.costCurrency !== base ? " (≈ " + esc(fmtMoney(inBase, base)) + ")" : ""}</span></div>
+          \${Number(item.cost) > 0 ? \`<div class="detail-row"><span style="color:var(--stone);">預估花費</span><span class="mono" style="font-weight:700;">\${esc(fmtMoney(item.cost, item.costCurrency))}\${item.costCurrency !== base ? " (≈ " + esc(fmtMoney(inBase, base)) + ")" : ""}</span></div>\` : ""}
           <div class="detail-row"><span style="color:var(--stone);">預約狀態</span><span>\${STATUS_META[item.status] || "現場購票"}</span></div>
           \${item.bookingRef ? \`<div class="detail-row" style="align-items:center;"><span style="color:var(--stone);">預約代號</span><button class="btn mono" onclick="copyText('\${esc(item.bookingRef)}','已複製預約代號')">\${esc(item.bookingRef)} 複製</button></div>\` : ""}
           \${item.location ? \`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--sand);"><div style="font-size:11px;color:var(--stone);">地點 / 地址</div><div style="margin-top:2px;">\${esc(item.location)}</div></div>\` : ""}
@@ -4704,13 +4699,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                               ${item.location ? `<div class="mt-0.5 text-xs text-stone truncate">📍 ${escapeHtml(item.location)}</div>` : ""}
                               ${item.notes ? `<p class="mt-1.5 text-xs text-sumi/80 leading-relaxed">${escapeHtml(item.notes)}</p>` : ""}
                             </div>
-                          </div>
-
-                          <div class="flex sm:flex-col items-end justify-between gap-2 shrink-0 ml-auto">
-                            <div class="text-right">
-                              <div class="font-mono text-sm font-bold text-sumi">${formatMoney(cost, itemCur)}</div>
-                              ${itemCur !== base && cost > 0 ? `<div class="font-mono text-[11px] text-stone">≈ ${formatMoney(inBase, base)}</div>` : ""}
-                            </div>
+                          <div class="flex sm:flex-col items-end ${cost > 0 ? "justify-between" : "justify-end"} gap-2 shrink-0 ml-auto">
+                            ${cost > 0 ? `
+                              <div class="text-right">
+                                <div class="font-mono text-sm font-bold text-sumi">${formatMoney(cost, itemCur)}</div>
+                                ${itemCur !== base ? `<div class="font-mono text-[11px] text-stone">≈ ${formatMoney(inBase, base)}</div>` : ""}
+                              </div>
+                            ` : ""}
                             <div class="flex items-center gap-1.5">
                               <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.location || item.title)}" target="_blank" rel="noopener" class="p-1.5 rounded-lg border border-sand hover:bg-paper text-xs" title="Google 地圖">🗺️</a>
                               ${rowEditable ? `<button data-edit-id="${item.id}" class="btn-edit-item px-2.5 py-1 rounded-lg border border-sand hover:bg-paper text-xs font-medium">編輯</button>` : ""}
@@ -5443,7 +5438,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                               </div>
                               <div class="font-bold text-sumi">${escapeHtml(it.title)}</div>
                               <div class="text-stone font-mono">
-                                花費：${formatMoney(cost, itemCur)}${itemCur !== base && cost > 0 ? ` (≈ ${formatMoney(inBase, base)})` : ""} · 代號：${escapeHtml(it.bookingRef || "無")}
+                                ${cost > 0 ? `花費：${formatMoney(cost, itemCur)}${itemCur !== base ? ` (≈ ${formatMoney(inBase, base)})` : ""} · ` : ""}代號：${escapeHtml(it.bookingRef || "無")}
                               </div>
                             </div>
                           `;
