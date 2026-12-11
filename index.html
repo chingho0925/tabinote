@@ -25,6 +25,7 @@
       const customConfig = {
         theme: {
           extend: {
+            screens: { xs: '420px' },
             colors: {
               washi: '#FAF8F5',
               ivory: '#FFFDF9',
@@ -228,7 +229,7 @@
   <div id="toast-container" class="fixed top-3 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:top-4 sm:right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] pointer-events-none pt-safe"></div>
 
   <!-- Main App Root -->
-  <div id="app" class="min-h-screen flex flex-col"></div>
+  <div id="app" class="min-h-screen flex flex-col" style="position:relative;z-index:10;background:#FAF8F5;"></div>
 
   <!-- Global Modal Container -->
   <div id="modal-root" class="fixed inset-0 z-50 hidden"></div>
@@ -747,7 +748,7 @@
 
     function formatMoney(amount, currencyCode = "JPY") {
       const meta = getCurrencyMeta(currencyCode);
-      const num = Number(amount || 0);
+      const num = Number.isFinite(Number(amount)) ? Number(amount) : 0;
       const formatted = num.toLocaleString("zh-TW", {
         minimumFractionDigits: 0,
         maximumFractionDigits: meta.decimals
@@ -770,7 +771,7 @@
       if (getRoomCurrency(room) === getRoomBaseCurrency(room)) return 1;
       return Number(room.exchangeRate ?? room.jpyRate ?? CURRENCIES[getRoomCurrency(room)]?.defaultToTwd ?? 1);
     }
-    function getItemCost(item) { return Number(item?.cost ?? item?.costJpy ?? 0); }
+    function getItemCost(item) { const v = Number(item?.cost ?? item?.costJpy ?? 0); return Number.isFinite(v) ? v : 0; }
     function getItemCurrency(item, room = state.room) {
       const c = (item?.costCurrency || "").toUpperCase().trim();
       if (c && (CURRENCIES[c] || /^[A-Z]{3}$/.test(c))) return c;
@@ -914,6 +915,7 @@
 
       // Owner Console State
       selectedRawDocId: null,
+      demoRoomsMap: {},
     };
 
     // Listen for responsive breakpoint transitions (Mobile <-> Tablet <-> Desktop)
@@ -925,6 +927,7 @@
         if (nextTier !== state.viewportTier) {
           state.viewportTier = nextTier;
           state.mobileHeaderMenuOpen = false;
+          if (nextTier !== "mobile" && state.mobileSubView === "converter") state.mobileSubView = "itinerary";
           if (state.view === "workspace") render();
         }
       });
@@ -1398,6 +1401,7 @@
       if (state.isDemoMode) {
         state.roomId = roomId;
         state.room = payload;
+        state.demoRoomsMap[roomId] = payload;
         state.recentRooms.unshift({
           roomId,
           title: payload.title,
@@ -1445,6 +1449,14 @@
       }
     }
 
+    function fallbackInviteToLobby() {
+      if (state.view === "loading") {
+        state.view = "lobby";
+        loadRecentRooms();
+        render();
+      }
+    }
+
     async function joinRoomByCode(rawCode) {
       const roomId = (rawCode || "").trim().toUpperCase();
       if (roomId.length < 4 || roomId.length > 20) {
@@ -1461,6 +1473,7 @@
         const snap = await getDoc(roomRef);
         if (!snap.exists()) {
           showToast(`找不到邀請碼「${roomId}」的行程房間`, "error");
+          fallbackInviteToLobby();
           return;
         }
         const data = snap.data();
@@ -1468,6 +1481,7 @@
         if (Array.isArray(data.bannedUids) && data.bannedUids.includes(state.user.uid)) {
           showToast("您已被主控者移出此行程房間，無法存取", "error");
           removeCachedRoom(state.user.uid, roomId);
+          fallbackInviteToLobby();
           return;
         }
 
@@ -1504,6 +1518,7 @@
       } catch (err) {
         console.error("Join room error:", err);
         showToast(`加入失敗：${err.code === "permission-denied" ? "權限不足或您已被移出此房間" : err.message}`, "error");
+        fallbackInviteToLobby();
       }
     }
 
@@ -1547,6 +1562,15 @@
       state.convRate = null;
 
       if (state.isDemoMode) {
+        const demoRoom = state.demoRoomsMap[roomId];
+        if (!demoRoom) {
+          showToast("找不到此單機預覽房間，請重新建立", "warn");
+          state.roomId = null;
+          state.view = "lobby";
+          render();
+          return;
+        }
+        state.room = demoRoom;
         state.view = "workspace";
         render();
         checkAndAutoFetchRoomRate(state.room);
@@ -1617,6 +1641,7 @@
 
     function leaveWorkspace() {
       if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
+      if (state.isDemoMode && state.roomId && state.room) state.demoRoomsMap[state.roomId] = state.room;
       state.roomId = null;
       state.room = null;
       state.mobileHeaderMenuOpen = false;
@@ -1635,6 +1660,11 @@
       };
       delete sanitized.ownerUid;
 
+      if (role === "viewer") {
+        showToast("檢視者無法修改行程內容", "warn");
+        return;
+      }
+
       if (role === "editor") {
         const allowed = ["items", "rawDocs", "updatedAt", "updatedBy"];
         const filtered = {};
@@ -1644,6 +1674,7 @@
 
       if (state.isDemoMode) {
         state.room = { ...state.room, ...sanitized };
+        if (state.roomId) state.demoRoomsMap[state.roomId] = state.room;
         if (successMsg) showToast(successMsg, "success");
         render();
         return;
@@ -1662,6 +1693,8 @@
       const code = state.roomId;
       if (state.isDemoMode) {
         state.recentRooms = state.recentRooms.filter(r => r.roomId !== code);
+        delete state.demoRoomsMap[code];
+        state.room = null;
         showToast(`已刪除單機預覽房間 ${code}`, "info");
         leaveWorkspace();
         return;
@@ -1743,6 +1776,7 @@
     async function handleSignOut() {
       if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
       if (state.isDemoMode) {
+        state.demoRoomsMap = {};
         state.isDemoMode = false;
         state.user = null;
         state.room = null;
@@ -1780,6 +1814,14 @@
         render();
       }
     });
+
+    setTimeout(() => {
+      if (state.view === "loading" && !state.user && !state.isDemoMode && !state.pendingInviteCode) {
+        state.authError = "連線 Firebase 逾時（可能網路受限），請登入或改用單機預覽體驗模式。";
+        state.view = "login";
+        render();
+      }
+    }, 6000);
 
     // =========================================================================
     // 10. MEMBER & DATE-SCOPED PERMISSION ACTIONS (Owner Only)
@@ -2919,7 +2961,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                           <input data-pidx="${idx}" type="number" min="0" step="any" value="${it.cost}" class="imp-row-cost flex-1 sm:w-28 min-w-0 px-2.5 py-1 rounded-lg border border-sand bg-washi font-mono text-xs font-bold" />
                         </div>
                         <div class="font-mono text-[11px] text-stone text-right">
-                          ${it.cost > 0 && it.costCurrency !== baseCur ? `≈ ${formatMoney(inBase, baseCur)}` : (it.cost > 0 ? `本位幣 ${formatMoney(it.cost, baseCur)}` : "無費用")}
+                          ${it.cost > 0 && it.costCurrency !== baseCur ? `≈ ${formatMoney(inBase, baseCur)}` : (it.cost > 0 ? `本位幣 ${formatMoney(it.cost, baseCur)}` : "")}
                         </div>
                       </div>
                     </div>
@@ -2979,6 +3021,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           document.getElementById("imp-back").onclick = () => {
             closeModal();
             openAiImportModal();
+            const t = document.getElementById("imp-text");
+            const ti = document.getElementById("imp-title");
+            if (t) t.value = rawText;
+            if (ti) ti.value = title;
           };
 
           document.getElementById("imp-confirm").onclick = async () => {
@@ -3487,8 +3533,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       host.style.position = "fixed";
       host.style.left = "0";
       host.style.top = "0";
-      host.style.zIndex = "-1";
-      host.style.opacity = "0.01";
+      host.style.zIndex = "-100";
+      host.style.opacity = "1";
       host.style.pointerEvents = "none";
       host.style.width = "794px";
       host.style.background = "#FAF8F5";
@@ -3773,6 +3819,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     };
     const STATUS_META = { confirmed: "已確認", pending: "待預約", onsite: "現場購票" };
     const CHECK_KEY = "tabinote_offline_check_" + DATA.roomId;
+    function openSheetById(id) {
+      const it = DATA.items.find(x => String(x.id) === String(id));
+      if (it) openSheet(it);
+    }
+    function copyRefById(id) {
+      const it = DATA.items.find(x => String(x.id) === String(id));
+      if (it && it.bookingRef) copyText(it.bookingRef, "已複製預約代號 " + it.bookingRef);
+    }
 
     let subView = "itinerary";
     let activeDay = 1;
@@ -3933,7 +3987,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             const cost = Number(it.cost || 0);
             return \`
               <div class="card \${checked ? "checked" : ""}">
-                <div class="card-body" onclick='openSheet(\${safeJsonForScript(it)})'>
+                <div class="card-body" onclick='openSheetById(\${JSON.stringify(String(it.id)).replace(/'/g,"\\u0027")})'>
                   <div class="meta-row">
                     <span class="mono time-txt">\${esc(it.startTime)}</span>
                     <span class="badge">\${cat.icon} \${cat.label}</span>
@@ -3970,8 +4024,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   <div class="mono" style="font-size:14px;font-weight:800;color:var(--indigo);">\${esc(it.bookingRef || "現場出示憑證")}</div>
                 </div>
                 <div style="display:flex;gap:6px;">
-                  \${it.bookingRef ? \`<button class="btn" onclick="copyText('\${esc(it.bookingRef)}','已複製預約代號 \${esc(it.bookingRef)}')">複製代號</button>\` : ""}
-                  <button class="btn btn-primary" onclick='openSheet(\${safeJsonForScript(it)})'>詳情</button>
+                  \${it.bookingRef ? \`<button class="btn" onclick='copyRefById(\${JSON.stringify(String(it.id)).replace(/'/g,"\\u0027")})'>複製代號</button>\` : ""}
+                  <button class="btn btn-primary" onclick='openSheetById(\${JSON.stringify(String(it.id)).replace(/'/g,"\\u0027")})'>詳情</button>
                 </div>
               </div>
             </div>
@@ -4429,7 +4483,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           ` : ""}
 
           <!-- Tablet & Desktop Horizontal Tab Navigation (hidden on mobile, replaced by fixed bottom nav) -->
-          <div class="hidden md:block max-w-7xl mx-auto px-6 flex gap-1 overflow-x-auto no-scrollbar border-t border-sand/60">
+          <div class="hidden md:flex max-w-7xl mx-auto px-6 gap-1 overflow-x-auto no-scrollbar border-t border-sand/60">
             <div class="flex gap-1">
               ${renderTabBtn("dashboard", "📊 行程儀表板")}
               ${renderTabBtn("mobile", "📱 手機旅伴模式")}
@@ -4617,12 +4671,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // =========================================================================
     function renderDashboardTab(container) {
       const r = state.room;
+      const role = getMyRole();
       const items = (r.items || []).slice();
       const maxDays = Number(r.daysCount || 5);
       const cur = getRoomCurrency(r);
       const base = getRoomBaseCurrency(r);
       const rate = getRoomRate(r);
-      const budgetBase = Number(r.budgetBase ?? r.budgetTwd ?? 45000);
+      const budgetBase = (Number.isFinite(Number(r.budgetBase ?? r.budgetTwd ?? 45000)) ? Number(r.budgetBase ?? r.budgetTwd ?? 45000) : 45000);
       const memberCount = Math.max(1, Object.keys(r.members || {}).length);
       const activeSplit = state.splitCount || memberCount;
 
@@ -4951,11 +5006,18 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       });
 
       const searchInput = document.getElementById("dash-search");
-      searchInput.oninput = (e) => {
-        state.searchQuery = e.target.value;
+      let imeComposing = false;
+      const applySearch = (value) => {
+        state.searchQuery = value;
         render();
         const el = document.getElementById("dash-search");
         if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+      };
+      searchInput.addEventListener("compositionstart", () => { imeComposing = true; });
+      searchInput.addEventListener("compositionend", (e) => { imeComposing = false; applySearch(e.target.value); });
+      searchInput.oninput = (e) => {
+        if (imeComposing || e.isComposing) return;
+        applySearch(e.target.value);
       };
       document.getElementById("dash-cat").onchange = (e) => { state.filterCategory = e.target.value; render(); };
       document.getElementById("dash-status").onchange = (e) => { state.filterStatus = e.target.value; render(); };
@@ -5290,7 +5352,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         };
         bIn.oninput = () => {
           const val = Number(bIn.value) || 0;
-          state.convForeign = convRate > 0 ? Math.round(val / convRate) : 0;
+          state.convForeign = convRate > 0 ? Number((val / convRate).toFixed(convMeta.decimals ?? 2)) : 0;
           fIn.value = state.convForeign;
         };
         document.querySelectorAll(".quick-amt").forEach(btn => {
@@ -5456,7 +5518,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                     </div>
 
                     ${!isRoomOwner && roleKey === "editor" ? `
-                      <div class="sm:ml-13 p-3 rounded-xl bg-washi/90 border border-sand/80 space-y-2.5 text-xs">
+                      <div class="sm:ml-12 p-3 rounded-xl bg-washi/90 border border-sand/80 space-y-2.5 text-xs">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <div class="text-stone">
                             可編輯日期：<strong class="text-sumi">${escapeHtml(formatAllowedDaysSummary(effectiveDays, r.startDate))}</strong>
@@ -5649,7 +5711,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                           </div>
                           <div class="font-bold text-sumi break-words">${escapeHtml(it.title)}</div>
                           <div class="text-stone font-mono">
-                            ${cost > 0 ? `${formatMoney(cost, itemCur)}${itemCur !== base ? ` (≈ ${formatMoney(inBase, base)})` : ""}` : "無費用"}
+                            ${cost > 0 ? `${formatMoney(cost, itemCur)}${itemCur !== base ? ` (≈ ${formatMoney(inBase, base)})` : ""}` : ""}
                             ${it.bookingRef ? ` · 代號: ${escapeHtml(it.bookingRef)}` : ""}
                           </div>
                         </div>
@@ -5687,6 +5749,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (panel) panel.style.transform = "translateY(100%)";
       setTimeout(() => { root.classList.add("hidden"); root.innerHTML = ""; }, 260);
     }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const modal = document.getElementById("modal-root");
+      const sheet = document.getElementById("sheet-root");
+      if (modal && !modal.classList.contains("hidden")) { closeModal(); return; }
+      if (sheet && !sheet.classList.contains("hidden")) { closeBottomSheet(); return; }
+      if (state.mobileHeaderMenuOpen) { state.mobileHeaderMenuOpen = false; render(); }
+    });
 
     // Initial render
     render();
