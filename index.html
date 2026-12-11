@@ -4055,20 +4055,40 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       };
     }
 
+    // Mobile Bottom Sheet Detail Drawer
+    function closeBottomSheet() {
+      const root = document.getElementById("sheet-root");
+      if (!root) return;
+      const backdrop = document.getElementById("sheet-backdrop");
+      const panel = root.querySelector(".bottom-sheet-panel");
+      if (backdrop) backdrop.style.opacity = "0";
+      if (panel) panel.style.transform = "translateY(100%)";
+      setTimeout(() => {
+        root.classList.add("hidden");
+        root.innerHTML = "";
+      }, 260);
+    }
+
     // =========================================================================
-    // 14. RENDERING VIEWS
+    // 14. MAIN ROUTER / RENDER ENTRY
     // =========================================================================
     function render() {
       const root = document.getElementById("app");
+      if (!root) return;
+
       if (state.view === "loading") {
         root.innerHTML = `
-          <div class="flex-1 flex flex-col items-center justify-center p-6">
-            <div class="w-10 h-10 rounded-full border-2 border-sand border-t-akane animate-spin"></div>
-            <p class="mt-4 font-serif text-sm text-stone tracking-widest">旅行手帳 TabiNote 載入中…</p>
+          <div class="flex-1 flex items-center justify-center p-6">
+            <div class="text-center space-y-3 animate-fade-up">
+              <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo text-washi font-serif font-black text-xl flex items-center justify-center shadow-editorial animate-pulse">旅</div>
+              <div class="font-serif font-bold text-base text-sumi">正在載入旅行手帳 TabiNote…</div>
+              <div class="text-xs text-stone">驗證登入狀態與同步資料中</div>
+            </div>
           </div>
         `;
         return;
       }
+
       if (state.view === "login") return renderLoginView(root);
       if (state.view === "lobby") return renderLobbyView(root);
       if (state.view === "workspace") return renderWorkspaceView(root);
@@ -4699,6 +4719,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                               ${item.location ? `<div class="mt-0.5 text-xs text-stone truncate">📍 ${escapeHtml(item.location)}</div>` : ""}
                               ${item.notes ? `<p class="mt-1.5 text-xs text-sumi/80 leading-relaxed">${escapeHtml(item.notes)}</p>` : ""}
                             </div>
+                          </div>
                           <div class="flex sm:flex-col items-end ${cost > 0 ? "justify-between" : "justify-end"} gap-2 shrink-0 ml-auto">
                             ${cost > 0 ? `
                               <div class="text-right">
