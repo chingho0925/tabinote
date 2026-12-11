@@ -840,7 +840,7 @@
 
       // Mobile Guide State
       mobileDay: 1,
-      mobileSubView: "itinerary", // 'itinerary' | 'tickets'
+      mobileSubView: "itinerary", // 'itinerary' | 'tickets' | 'converter'
       convCurrency: null,
       convRate: null,
       convRateSource: "",
@@ -4189,13 +4189,16 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       container.innerHTML = `
         <div class="max-w-lg mx-auto space-y-5">
-          <!-- Sub-View Switcher -->
-          <div class="grid grid-cols-2 gap-1.5 p-1.5 bg-paper rounded-2xl border border-sand">
-            <button id="mob-sub-itin" class="py-2.5 rounded-xl text-xs font-bold transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs" : "text-stone"}">
+          <!-- Sub-View Switcher (3-Column Single Row) -->
+          <div class="grid grid-cols-3 gap-1.5 p-1.5 bg-paper rounded-2xl border border-sand">
+            <button id="mob-sub-itin" class="px-1.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold leading-snug transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs" : "text-stone hover:text-sumi"}">
               🗓️ 隨身行程與「済」打卡
             </button>
-            <button id="mob-sub-tix" class="py-2.5 rounded-xl text-xs font-bold transition ${state.mobileSubView === "tickets" ? "bg-ivory text-sumi shadow-xs" : "text-stone"}">
+            <button id="mob-sub-tix" class="px-1.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold leading-snug transition ${state.mobileSubView === "tickets" ? "bg-ivory text-sumi shadow-xs" : "text-stone hover:text-sumi"}">
               🎫 電子票券與憑證夾 (${ticketItems.length})
+            </button>
+            <button id="mob-sub-conv" class="px-1.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold leading-snug transition ${state.mobileSubView === "converter" ? "bg-ivory text-sumi shadow-xs" : "text-stone hover:text-sumi"}">
+              💱 即時多國匯率換算
             </button>
           </div>
 
@@ -4251,7 +4254,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 }).join("")}
               </div>
             `}
-          ` : `
+          ` : state.mobileSubView === "tickets" ? `
             <div class="space-y-4">
               ${ticketItems.length === 0 ? `
                 <div class="bg-ivory border border-dashed border-sand rounded-3xl p-10 text-center text-sm text-stone">
@@ -4285,47 +4288,54 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 `;
               }).join("")}
             </div>
-          `}
-
-          <!-- Live Multi-Currency Converter -->
-          <div class="bg-ivory border border-sand rounded-2xl p-5 shadow-editorial space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-serif font-bold text-sm">💱 隨身即時多國匯率換算器</span>
-              <div class="flex items-center gap-1.5">
-                <select id="mob-conv-cur" class="px-2.5 py-1 rounded-lg border border-sand bg-washi text-xs font-mono font-bold">
-                  ${Object.values(CURRENCIES).filter(c => c.code !== base).map(c =>
-                    `<option value="${c.code}" ${c.code === convCur ? "selected" : ""}>${c.code} ${c.name}</option>`
-                  ).join("")}
-                </select>
-                <button id="mob-conv-fetch" class="px-2.5 py-1 rounded-lg bg-indigo text-white text-[11px] font-medium hover:bg-indigo/90 transition">🔄 即時更新</button>
+          ` : `
+            <!-- Standalone Live Multi-Currency Converter View -->
+            <div class="bg-ivory border border-sand rounded-2xl p-5 shadow-editorial space-y-4 animate-fade-up">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="text-[10px] font-mono uppercase tracking-wider text-indigo font-medium">Live Currency Converter</div>
+                  <h3 class="font-serif font-bold text-base text-sumi">💱 隨身即時多國匯率換算器</h3>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <select id="mob-conv-cur" class="px-2.5 py-1.5 rounded-lg border border-sand bg-washi text-xs font-mono font-bold">
+                    ${Object.values(CURRENCIES).filter(c => c.code !== base).map(c =>
+                      `<option value="${c.code}" ${c.code === convCur ? "selected" : ""}>${c.code} ${c.name}</option>`
+                    ).join("")}
+                  </select>
+                  <button id="mob-conv-fetch" class="px-2.5 py-1.5 rounded-lg bg-indigo text-white text-[11px] font-medium hover:bg-indigo/90 transition">🔄 即時更新</button>
+                </div>
               </div>
-            </div>
 
-            <div class="flex items-center justify-between text-[11px] text-stone">
-              <span>目前匯率：1 ${convCur} = <strong class="font-mono text-sumi">${formatRateDisplay(convRate)}</strong> ${base}</span>
-              <span>${escapeHtml(state.convRateSource || "房間基準匯率")}</span>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3 items-center">
-              <div>
-                <label class="block text-[11px] text-stone mb-1">${convMeta.name} (${convMeta.code})</label>
-                <input id="conv-foreign" type="number" min="0" value="${state.convForeign}" class="w-full px-3 py-2.5 rounded-xl border border-sand bg-washi font-mono text-base font-bold" />
+              <div class="flex items-center justify-between text-[11px] text-stone bg-washi px-3 py-2 rounded-xl border border-sand">
+                <span>目前匯率：1 ${convCur} = <strong class="font-mono text-sumi">${formatRateDisplay(convRate)}</strong> ${base}</span>
+                <span>${escapeHtml(state.convRateSource || "房間基準匯率")}</span>
               </div>
-              <div>
-                <label class="block text-[11px] text-stone mb-1">約合${getCurrencyMeta(base).name} (${base})</label>
-                <div id="conv-base-out" class="w-full px-3 py-2.5 rounded-xl bg-paper border border-sand font-mono text-base font-bold text-indigo">
-                  ${formatMoney(baseAmount, base)}
+
+              <div class="grid grid-cols-2 gap-3 items-center">
+                <div>
+                  <label class="block text-[11px] text-stone mb-1">${convMeta.name} (${convMeta.code})</label>
+                  <input id="conv-foreign" type="number" min="0" value="${state.convForeign}" class="w-full px-3 py-3 rounded-xl border border-sand bg-washi font-mono text-base font-bold focus:outline-none focus:border-indigo" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-stone mb-1">約合${getCurrencyMeta(base).name} (${base})</label>
+                  <div id="conv-base-out" class="w-full px-3 py-3 rounded-xl bg-paper border border-sand font-mono text-base font-bold text-indigo">
+                    ${formatMoney(baseAmount, base)}
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="text-[11px] text-stone">常用快速金額：</div>
+                <div class="flex gap-2">
+                  ${(convMeta.quick || [10, 50, 100]).map(amt => `
+                    <button data-qamt="${amt}" class="conv-quick flex-1 py-2 rounded-xl border border-sand bg-washi/60 text-xs font-mono font-medium hover:bg-paper transition">
+                      ${convMeta.symbol}${amt.toLocaleString()}
+                    </button>
+                  `).join("")}
                 </div>
               </div>
             </div>
-            <div class="flex gap-2">
-              ${(convMeta.quick || [10, 50, 100]).map(amt => `
-                <button data-qamt="${amt}" class="conv-quick flex-1 py-1.5 rounded-lg border border-sand text-xs font-mono hover:bg-paper">
-                  ${convMeta.symbol}${amt.toLocaleString()}
-                </button>
-              `).join("")}
-            </div>
-          </div>
+          `}
         </div>
       `;
 
@@ -4333,6 +4343,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       document.getElementById("mob-sub-itin").onclick = () => { state.mobileSubView = "itinerary"; render(); };
       document.getElementById("mob-sub-tix").onclick = () => { state.mobileSubView = "tickets"; render(); };
+      document.getElementById("mob-sub-conv").onclick = () => { state.mobileSubView = "converter"; render(); };
 
       document.querySelectorAll(".mob-day-btn").forEach(btn => {
         btn.onclick = () => { state.mobileDay = Number(btn.dataset.mday); render(); };
@@ -4357,55 +4368,57 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       });
 
       const convCurSel = document.getElementById("mob-conv-cur");
-      convCurSel.onchange = async () => {
-        const nextCur = convCurSel.value;
-        state.convCurrency = nextCur;
-        state.convForeign = getCurrencyMeta(nextCur).quick?.[1] || 100;
-        if (nextCur === getRoomCurrency(room)) {
-          state.convRate = getRoomRate(room);
-          state.convRateSource = "房間基準匯率";
+      if (convCurSel) {
+        convCurSel.onchange = async () => {
+          const nextCur = convCurSel.value;
+          state.convCurrency = nextCur;
+          state.convForeign = getCurrencyMeta(nextCur).quick?.[1] || 100;
+          if (nextCur === getRoomCurrency(room)) {
+            state.convRate = getRoomRate(room);
+            state.convRateSource = "房間基準匯率";
+            render();
+            return;
+          }
+          state.convRate = getRateToTwd(nextCur, room) / Math.max(0.00001, getRateToTwd(base, room));
+          state.convRateSource = "查詢即時匯率中…";
           render();
-          return;
-        }
-        state.convRate = getRateToTwd(nextCur, room) / Math.max(0.00001, getRateToTwd(base, room));
-        state.convRateSource = "查詢即時匯率中…";
-        render();
-        try {
-          const res = await fetchLiveExchangeRate(nextCur, base);
-          state.convRate = res.rate;
-          state.convRateSource = `即時 (${res.source})`;
-          render();
-        } catch {
-          state.convRateSource = "預設參考匯率";
-          render();
-        }
-      };
-
-      document.getElementById("mob-conv-fetch").onclick = async () => {
-        showToast(`查詢 ${convCur} → ${base} 最新匯率中…`, "info");
-        try {
-          const res = await fetchLiveExchangeRate(convCur, base, true);
-          state.convRate = res.rate;
-          state.convRateSource = `即時 (${res.source})`;
-          showToast(`已更新：1 ${convCur} = ${formatRateDisplay(res.rate)} ${base}`, "success");
-          render();
-        } catch (err) {
-          showToast(err.message, "error");
-        }
-      };
-
-      const convInput = document.getElementById("conv-foreign");
-      const convOut = document.getElementById("conv-base-out");
-      convInput.oninput = () => {
-        state.convForeign = Number(convInput.value) || 0;
-        convOut.textContent = formatMoney(Math.round(state.convForeign * convRate), base);
-      };
-      document.querySelectorAll(".conv-quick").forEach(btn => {
-        btn.onclick = () => {
-          state.convForeign = Number(btn.dataset.qamt);
-          render();
+          try {
+            const res = await fetchLiveExchangeRate(nextCur, base);
+            state.convRate = res.rate;
+            state.convRateSource = `即時 (${res.source})`;
+            render();
+          } catch {
+            state.convRateSource = "預設參考匯率";
+            render();
+          }
         };
-      });
+
+        document.getElementById("mob-conv-fetch").onclick = async () => {
+          showToast(`查詢 ${convCur} → ${base} 最新匯率中…`, "info");
+          try {
+            const res = await fetchLiveExchangeRate(convCur, base, true);
+            state.convRate = res.rate;
+            state.convRateSource = `即時 (${res.source})`;
+            showToast(`已更新：1 ${convCur} = ${formatRateDisplay(res.rate)} ${base}`, "success");
+            render();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        };
+
+        const convInput = document.getElementById("conv-foreign");
+        const convOut = document.getElementById("conv-base-out");
+        convInput.oninput = () => {
+          state.convForeign = Number(convInput.value) || 0;
+          convOut.textContent = formatMoney(Math.round(state.convForeign * convRate), base);
+        };
+        document.querySelectorAll(".conv-quick").forEach(btn => {
+          btn.onclick = () => {
+            state.convForeign = Number(btn.dataset.qamt);
+            render();
+          };
+        });
+      }
     }
 
     // --- TAB 3: MEMBERS & DATE-SCOPED PERMISSION MANAGEMENT ---
