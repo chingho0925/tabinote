@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="TabiNote 旅伴" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#FAF8F5" />
   <title>旅行手帳 TabiNote — 全球自由行智慧行程規劃與手機旅伴</title>
 
   <!-- Google Fonts: Noto Serif TC, Noto Sans TC, DM Mono -->
@@ -818,6 +823,11 @@
       user: null,
       authError: null,
       pendingInviteCode: new URLSearchParams(window.location.search).get("room")?.trim().toUpperCase() || "",
+      // 純淨手機旅伴模式：當網址含 ?mode=mobile 或以手機 PWA 獨立 App 開啟時自動啟用
+      isPureMobileMode:
+        new URLSearchParams(window.location.search).get("mode")?.toLowerCase() === "mobile" ||
+        window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
+        window.navigator?.standalone === true,
 
       // Lobby
       recentRooms: [],
@@ -1331,13 +1341,14 @@
           itemsCount: payload.items.length
         });
         state.view = "workspace";
-        state.activeTab = "dashboard";
+        state.activeTab = state.isPureMobileMode ? "mobile" : "dashboard";
         state.selectedDay = 0;
         state.mobileDay = 1;
         state.convCurrency = payload.currency;
         state.convRate = payload.exchangeRate;
         state.convForeign = CURRENCIES[payload.currency]?.quick?.[1] || 1000;
         state.selectedRawDocId = payload.rawDocs[0]?.id || null;
+        updateMobilePwaManifest(roomId, payload.title);
         showToast("已建立單機預覽行程房間", "success");
         render();
         checkAndAutoFetchRoomRate(payload);
@@ -1452,7 +1463,7 @@
     function enterRoom(roomId) {
       if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
       state.roomId = roomId;
-      state.activeTab = "dashboard";
+      state.activeTab = state.isPureMobileMode ? "mobile" : "dashboard";
       state.selectedDay = 0;
       state.filterCategory = "all";
       state.filterStatus = "all";
@@ -1495,6 +1506,8 @@
 
           state.room = data;
           state.view = "workspace";
+          if (state.isPureMobileMode) state.activeTab = "mobile";
+          updateMobilePwaManifest(roomId, data.title || "旅行手帳");
 
           const maxD = Number(data.daysCount || 5);
           if (state.selectedDay > maxD) state.selectedDay = 0;
@@ -1679,7 +1692,10 @@
         if (state.pendingInviteCode) {
           const code = state.pendingInviteCode;
           state.pendingInviteCode = "";
-          window.history.replaceState({}, "", window.location.origin + window.location.pathname);
+          const nextUrl = state.isPureMobileMode
+            ? `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&mode=mobile`
+            : `${window.location.origin}${window.location.pathname}`;
+          window.history.replaceState({}, "", nextUrl);
           joinRoomByCode(code);
         } else {
           state.view = "lobby";
@@ -3434,6 +3450,617 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
 
     // =========================================================================
+    // 13.6 PURE MOBILE COMPANION PWA MANIFEST & OFFLINE SINGLE-FILE DOWNLOAD
+    // =========================================================================
+    let currentManifestBlobUrl = null;
+
+    function updateMobilePwaManifest(roomId, roomTitle = "旅行手帳") {
+      try {
+        if (!roomId) return;
+        const startUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&mode=mobile`;
+        const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="#3A546D"/><circle cx="96" cy="96" r="64" fill="#FAF8F5" stroke="#C85A32" stroke-width="8"/><text x="96" y="116" text-anchor="middle" font-family="serif" font-weight="900" font-size="74" fill="#C85A32">旅</text></svg>`;
+        const iconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgIcon)}`;
+
+        const manifest = {
+          name: `${roomTitle} · 手機旅伴`,
+          short_name: "TabiNote 旅伴",
+          description: "純淨手機旅伴：隨身行程、打卡章、電子票券夾與即時匯率換算",
+          start_url: startUrl,
+          scope: `${window.location.origin}${window.location.pathname}`,
+          display: "standalone",
+          background_color: "#FAF8F5",
+          theme_color: "#3A546D",
+          icons: [
+            { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any" },
+            { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any" }
+          ]
+        };
+
+        if (currentManifestBlobUrl) URL.revokeObjectURL(currentManifestBlobUrl);
+        const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+        currentManifestBlobUrl = URL.createObjectURL(blob);
+
+        let link = document.getElementById("dynamic-pwa-manifest");
+        if (!link) {
+          link = document.createElement("link");
+          link.id = "dynamic-pwa-manifest";
+          link.rel = "manifest";
+          document.head.appendChild(link);
+        }
+        link.href = currentManifestBlobUrl;
+      } catch (err) {
+        console.warn("更新 PWA Manifest 略過:", err);
+      }
+    }
+
+    function buildOfflineMobileCompanionHtml(room) {
+      const cur = getRoomCurrency(room);
+      const base = getRoomBaseCurrency(room);
+      const rate = getRoomRate(room);
+
+      const snapshotRatesToTwd = {};
+      Object.values(CURRENCIES).forEach(c => {
+        snapshotRatesToTwd[c.code] = getRateToTwd(c.code, room);
+      });
+
+      const payload = {
+        roomId: state.roomId || "OFFLINE",
+        title: room.title || "旅行手帳",
+        subtitle: room.subtitle || "",
+        startDate: room.startDate || "",
+        daysCount: Math.max(1, Number(room.daysCount || 5)),
+        currency: cur,
+        baseCurrency: base,
+        exchangeRate: rate,
+        rateSource: room.rateSource || "下載時匯率快照",
+        exportedAt: new Date().toLocaleString("zh-TW", { hour12: false }),
+        items: (room.items || []).map(it => ({
+          id: it.id,
+          day: Number(it.day || 1),
+          startTime: it.startTime || "",
+          endTime: it.endTime || "",
+          title: it.title || "",
+          location: it.location || "",
+          category: normalizeCategory(it.category),
+          cost: getItemCost(it),
+          costCurrency: getItemCurrency(it, room),
+          status: it.status || "onsite",
+          bookingRef: it.bookingRef || "",
+          notes: it.notes || "",
+          checked: isItemChecked(it)
+        })),
+        currencies: CURRENCIES,
+        ratesToTwd: snapshotRatesToTwd
+      };
+
+      const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+
+      return `<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="${escapeHtml(room.title || "手機旅伴")}" />
+  <meta name="theme-color" content="#FAF8F5" />
+  <title>${escapeHtml(room.title || "旅行手帳")} · 手機旅伴</title>
+  <style>
+    :root {
+      --washi: #FAF8F5;
+      --ivory: #FFFDF9;
+      --paper: #F3EDE2;
+      --sand: #E8E1D5;
+      --sumi: #2C2A29;
+      --stone: #78716C;
+      --akane: #C85A32;
+      --matcha: #3D6B5E;
+      --indigo: #3A546D;
+      --amber: #C68B3C;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background-color: var(--washi);
+      background-image: radial-gradient(rgba(44,42,41,0.035) 1px, transparent 0);
+      background-size: 20px 20px;
+      color: var(--sumi);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      min-height: 100vh;
+      padding-bottom: 36px;
+    }
+    .serif { font-family: "Noto Serif TC", "Songti TC", Georgia, serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    header {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(255,253,249,0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--sand);
+      padding: 12px 16px;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    main { max-width: 520px; margin: 0 auto; padding: 14px 14px 28px; }
+    .hdr-title { font-size: 17px; font-weight: 800; margin: 0; line-height: 1.3; }
+    .hdr-meta { font-size: 11px; color: var(--stone); margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pill-offline { background: rgba(61,107,94,0.12); color: var(--matcha); border: 1px solid rgba(61,107,94,0.28); padding: 1px 7px; border-radius: 999px; font-weight: 700; font-size: 10px; }
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      padding: 6px; background: var(--paper); border: 1px solid var(--sand); border-radius: 16px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: 0; background: transparent; color: var(--stone); font-size: 11.5px; font-weight: 700;
+      padding: 9px 4px; border-radius: 12px; cursor: pointer; line-height: 1.35;
+    }
+    .tab-btn.active { background: var(--ivory); color: var(--sumi); box-shadow: 0 2px 8px rgba(44,42,41,0.08); }
+    .days-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 10px; scrollbar-width: none; }
+    .days-row::-webkit-scrollbar { display: none; }
+    .day-btn {
+      flex-shrink: 0; padding: 9px 14px; border-radius: 14px; border: 1px solid var(--sand);
+      background: var(--ivory); color: var(--sumi); font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .day-btn.active { background: var(--akane); color: #fff; border-color: var(--akane); }
+    .day-sub { display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 0 4px 8px; }
+    .card {
+      background: var(--ivory); border: 1px solid var(--sand); border-radius: 16px;
+      padding: 14px; margin-bottom: 10px; box-shadow: 0 4px 16px -4px rgba(44,42,41,0.06);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .card.checked { border-color: rgba(200,90,50,0.4); background: rgba(200,90,50,0.03); }
+    .card-body { flex: 1; min-width: 0; cursor: pointer; }
+    .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+    .time-txt { font-weight: 700; color: var(--indigo); }
+    .badge { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--sand); background: var(--paper); font-size: 10.5px; }
+    .item-title { margin: 6px 0 0; font-size: 15.5px; font-weight: 800; line-height: 1.35; }
+    .item-title.done { text-decoration: line-through; color: var(--stone); }
+    .item-loc { margin-top: 3px; font-size: 11.5px; color: var(--stone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stamp-btn {
+      flex-shrink: 0; width: 48px; height: 48px; border-radius: 999px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+      background: transparent; border: 2px dashed var(--sand); color: var(--stone);
+    }
+    .stamp-btn.stamped {
+      border: 2px solid var(--akane); color: var(--akane); background: rgba(200,90,50,0.08);
+      font-size: 16px; font-weight: 900; transform: rotate(-12deg);
+      box-shadow: inset 0 0 0 1.5px rgba(200,90,50,0.35);
+    }
+    .ticket {
+      background: var(--ivory); border: 1px solid var(--sand); border-radius: 16px;
+      margin-bottom: 12px; overflow: hidden; box-shadow: 0 4px 16px -4px rgba(44,42,41,0.06);
+    }
+    .ticket-top { padding: 14px; }
+    .ticket-bot {
+      border-top: 2px dashed var(--sand); padding: 11px 14px; background: rgba(250,248,245,0.75);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .btn {
+      border: 1px solid var(--sand); background: var(--ivory); color: var(--sumi);
+      padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .btn-primary { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+    .btn-akane { background: var(--akane); border-color: var(--akane); color: #fff; }
+    .conv-box { background: var(--ivory); border: 1px solid var(--sand); border-radius: 16px; padding: 16px; }
+    .conv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .input, .select {
+      width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--sand);
+      background: var(--washi); color: var(--sumi); font-size: 15px; font-weight: 700;
+    }
+    .quick-row { display: flex; gap: 8px; margin-top: 12px; }
+    .quick-row button { flex: 1; padding: 9px 6px; border-radius: 10px; border: 1px solid var(--sand); background: var(--washi); font-weight: 700; font-size: 12px; cursor: pointer; }
+    .empty { background: var(--ivory); border: 1px dashed var(--sand); border-radius: 18px; padding: 34px 16px; text-align: center; color: var(--stone); font-size: 13px; }
+    .sheet-bg {
+      position: fixed; inset: 0; z-index: 60; background: rgba(44,42,41,0.52);
+      display: none; align-items: flex-end; justify-content: center;
+    }
+    .sheet-bg.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 520px; background: var(--washi); border-top: 1px solid var(--sand);
+      border-radius: 24px 24px 0 0; padding: 18px 20px 28px; max-height: 85vh; overflow-y: auto;
+    }
+    .sheet-handle { width: 40px; height: 5px; background: var(--sand); border-radius: 999px; margin: 0 auto 14px; }
+    .detail-box { background: var(--ivory); border: 1px solid var(--sand); border-radius: 14px; padding: 12px 14px; margin-top: 14px; font-size: 13px; }
+    .detail-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; }
+    .toast {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 90;
+      background: var(--sumi); color: var(--washi); padding: 10px 16px; border-radius: 12px;
+      font-size: 12.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.18); display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+  <header>
+    <div class="wrap">
+      <h1 id="hdr-title" class="hdr-title serif"></h1>
+      <div id="hdr-meta" class="hdr-meta"></div>
+    </div>
+  </header>
+  <main id="root"></main>
+  <div id="sheet-bg" class="sheet-bg"><div id="sheet" class="sheet"></div></div>
+
+  <script>
+    const DATA = ${safeJson};
+    const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+    const CAT_META = {
+      hotel: { label: "住宿", icon: "🏨" },
+      transport: { label: "交通", icon: "✈️" },
+      food: { label: "餐飲", icon: "🍜" },
+      spot: { label: "景點門票", icon: "🎫" },
+      shopping: { label: "購物其他", icon: "🛍️" }
+    };
+    const STATUS_META = { confirmed: "已確認", pending: "待預約", onsite: "現場購票" };
+    const CHECK_KEY = "tabinote_offline_check_" + DATA.roomId;
+
+    let subView = "itinerary";
+    let activeDay = 1;
+    let convCur = DATA.currency || "JPY";
+    let convRate = Number(DATA.exchangeRate || 1);
+    let convAmount = (DATA.currencies[convCur]?.quick?.[1]) || 1000;
+    let convSource = DATA.rateSource || "下載時匯率快照";
+
+    function loadChecks() {
+      try { return JSON.parse(localStorage.getItem(CHECK_KEY) || "{}"); } catch { return {}; }
+    }
+    function isChecked(item) {
+      const m = loadChecks();
+      return item.id in m ? Boolean(m[item.id]) : Boolean(item.checked);
+    }
+    function toggleCheck(id) {
+      const m = loadChecks();
+      const it = DATA.items.find(x => x.id === id);
+      const curVal = id in m ? Boolean(m[id]) : Boolean(it?.checked);
+      m[id] = !curVal;
+      try { localStorage.setItem(CHECK_KEY, JSON.stringify(m)); } catch {}
+      showToast(m[id] ? "已蓋上「済」完成章" : "已取消打卡");
+      render();
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(window.__tt);
+      window.__tt = setTimeout(() => { t.style.display = "none"; }, 2400);
+    }
+    function copyText(text, msg) {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.left = "-9999px";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); showToast(msg || "已複製"); } catch { showToast("複製失敗"); }
+      ta.remove();
+    }
+    function dayInfo(dayNum) {
+      if (!DATA.startDate) return { short: "Day " + dayNum, full: "Day " + dayNum };
+      const p = DATA.startDate.split("-").map(Number);
+      if (p.length !== 3 || p.some(Number.isNaN)) return { short: "Day " + dayNum, full: "Day " + dayNum };
+      const d = new Date(p[0], p[1] - 1, p[2] + (dayNum - 1));
+      const m = d.getMonth() + 1, dd = d.getDate(), wd = WEEKDAYS[d.getDay()];
+      return { short: m + "/" + dd + " (" + wd + ")", full: d.getFullYear() + "/" + String(m).padStart(2,"0") + "/" + String(dd).padStart(2,"0") + " (" + wd + ")" };
+    }
+    function toMins(t) {
+      if (!t || !t.includes(":")) return 0;
+      const [h, m] = t.split(":").map(Number);
+      return (h || 0) * 60 + (m || 0);
+    }
+    function fmtMoney(amount, code) {
+      const meta = DATA.currencies[code] || { symbol: code + " ", decimals: 0 };
+      return meta.symbol + Number(amount || 0).toLocaleString("zh-TW", { maximumFractionDigits: meta.decimals ?? 0 });
+    }
+    function toBase(amount, code) {
+      const base = DATA.baseCurrency || "TWD";
+      if (code === base) return Number(amount || 0);
+      if (code === DATA.currency) return Number(amount || 0) * Number(DATA.exchangeRate || 1);
+      const fromTwd = DATA.ratesToTwd[code] || 1;
+      const baseTwd = DATA.ratesToTwd[base] || 1;
+      return (Number(amount || 0) * fromTwd) / baseTwd;
+    }
+    function openSheet(item) {
+      const bg = document.getElementById("sheet-bg");
+      const sh = document.getElementById("sheet");
+      const cat = CAT_META[item.category] || CAT_META.spot;
+      const checked = isChecked(item);
+      const di = dayInfo(item.day);
+      const base = DATA.baseCurrency || "TWD";
+      const inBase = Math.round(toBase(item.cost, item.costCurrency));
+      sh.innerHTML = \`
+        <div class="sheet-handle"></div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+          <div>
+            <div class="meta-row">
+              <span class="badge mono" style="color:var(--indigo);font-weight:700;">Day \${item.day} · \${di.short}</span>
+              <span class="mono" style="color:var(--stone);">\${esc(item.startTime)} – \${esc(item.endTime)}</span>
+              <span class="badge">\${cat.icon} \${cat.label}</span>
+            </div>
+            <h3 class="serif" style="margin:8px 0 0;font-size:19px;">\${esc(item.title)}</h3>
+          </div>
+          <button class="btn" onclick="closeSheet()">✕</button>
+        </div>
+        <div class="detail-box">
+          <div class="detail-row"><span style="color:var(--stone);">預估花費</span><span class="mono" style="font-weight:700;">\${esc(fmtMoney(item.cost, item.costCurrency))}\${item.cost > 0 && item.costCurrency !== base ? " (≈ " + esc(fmtMoney(inBase, base)) + ")" : ""}</span></div>
+          <div class="detail-row"><span style="color:var(--stone);">預約狀態</span><span>\${STATUS_META[item.status] || "現場購票"}</span></div>
+          \${item.bookingRef ? \`<div class="detail-row" style="align-items:center;"><span style="color:var(--stone);">預約代號</span><button class="btn mono" onclick="copyText('\${esc(item.bookingRef)}','已複製預約代號')">\${esc(item.bookingRef)} 複製</button></div>\` : ""}
+          \${item.location ? \`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--sand);"><div style="font-size:11px;color:var(--stone);">地點 / 地址</div><div style="margin-top:2px;">\${esc(item.location)}</div></div>\` : ""}
+          \${item.notes ? \`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--sand);"><div style="font-size:11px;color:var(--stone);">備註</div><div style="margin-top:2px;line-height:1.5;">\${esc(item.notes)}</div></div>\` : ""}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
+          <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=\${encodeURIComponent(item.location || item.title)}">🗺️ Google 地圖</a>
+          <button class="btn \${checked ? "" : "btn-akane"}" onclick="closeSheet();toggleCheck('\${item.id}')">\${checked ? "取消「済」打卡" : "蓋上「済」打卡章"}</button>
+        </div>
+      \`;
+      bg.classList.add("open");
+    }
+    function closeSheet() { document.getElementById("sheet-bg").classList.remove("open"); }
+    document.getElementById("sheet-bg").onclick = (e) => { if (e.target.id === "sheet-bg") closeSheet(); };
+
+    async function refreshOnlineRate() {
+      const base = DATA.baseCurrency || "TWD";
+      showToast("正在連線更新即時匯率…");
+      try {
+        const res = await fetch("https://open.er-api.com/v6/latest/" + encodeURIComponent(convCur));
+        const json = await res.json();
+        if (json && json.rates && typeof json.rates[base] === "number") {
+          convRate = Number(json.rates[base].toPrecision(5));
+          convSource = "即時更新 (" + new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }) + ")";
+          showToast("已更新最新匯率");
+          render();
+          return;
+        }
+      } catch {}
+      showToast("目前為離線狀態，沿用已儲存匯率");
+    }
+
+    function render() {
+      document.getElementById("hdr-title").textContent = DATA.title;
+      document.getElementById("hdr-meta").innerHTML = \`
+        <span class="pill-offline">📱 純淨手機旅伴</span>
+        <span>\${dayInfo(1).short} – \${dayInfo(DATA.daysCount).short}</span>
+        <span>·</span>
+        <span>共 \${DATA.daysCount} 天</span>
+      \`;
+
+      const tickets = DATA.items
+        .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(it.category))
+        .sort((a, b) => (a.day - b.day) || (toMins(a.startTime) - toMins(b.startTime)));
+
+      const root = document.getElementById("root");
+      let html = \`
+        <div class="tabs">
+          <button class="tab-btn \${subView === "itinerary" ? "active" : ""}" onclick="subView='itinerary';render()">🗓️ 隨身行程與「済」打卡</button>
+          <button class="tab-btn \${subView === "tickets" ? "active" : ""}" onclick="subView='tickets';render()">🎫 電子票券與憑證夾 (\${tickets.length})</button>
+          <button class="tab-btn \${subView === "converter" ? "active" : ""}" onclick="subView='converter';render()">💱 即時多國匯率換算</button>
+        </div>
+      \`;
+
+      if (subView === "itinerary") {
+        html += \`<div class="days-row">\`;
+        for (let d = 1; d <= DATA.daysCount; d++) {
+          html += \`<button class="day-btn \${activeDay === d ? "active" : ""}" onclick="activeDay=\${d};render()">Day \${d} · \${dayInfo(d).short}</button>\`;
+        }
+        html += \`</div>\`;
+
+        const dayItems = DATA.items
+          .filter(it => Number(it.day) === activeDay)
+          .sort((a, b) => toMins(a.startTime) - toMins(b.startTime));
+
+        html += \`<div class="day-sub"><strong style="color:var(--indigo);">📅 \${dayInfo(activeDay).full}</strong><span style="color:var(--stone);">\${dayItems.length} 個行程</span></div>\`;
+
+        if (!dayItems.length) {
+          html += \`<div class="empty">Day \${activeDay} 尚未安排行程</div>\`;
+        } else {
+          dayItems.forEach(it => {
+            const cat = CAT_META[it.category] || CAT_META.spot;
+            const done = isChecked(it);
+            html += \`
+              <div class="card \${done ? "checked" : ""}">
+                <div class="card-body" onclick="openSheet(DATA.items.find(x=>x.id==='\${it.id}'))">
+                  <div class="meta-row">
+                    <span class="time-txt mono">\${esc(it.startTime)}</span>
+                    <span class="badge">\${cat.icon} \${cat.label}</span>
+                    \${it.cost > 0 ? \`<span class="mono" style="color:var(--stone);">\${esc(fmtMoney(it.cost, it.costCurrency))}</span>\` : ""}
+                    \${it.bookingRef ? \`<span class="mono" style="color:var(--stone);">#\${esc(it.bookingRef)}</span>\` : ""}
+                  </div>
+                  <h4 class="item-title serif \${done ? "done" : ""}">\${esc(it.title)}</h4>
+                  \${it.location ? \`<div class="item-loc">📍 \${esc(it.location)}</div>\` : ""}
+                </div>
+                <button class="stamp-btn serif \${done ? "stamped" : ""}" onclick="toggleCheck('\${it.id}')">\${done ? "済" : "打卡"}</button>
+              </div>
+            \`;
+          });
+        }
+      } else if (subView === "tickets") {
+        if (!tickets.length) {
+          html += \`<div class="empty">目前沒有登錄預約代號或票券項目</div>\`;
+        } else {
+          tickets.forEach(it => {
+            const cat = CAT_META[it.category] || CAT_META.spot;
+            html += \`
+              <div class="ticket">
+                <div class="ticket-top">
+                  <div class="meta-row" style="justify-content:space-between;">
+                    <span class="mono" style="color:var(--indigo);font-weight:700;">DAY \${it.day} · \${dayInfo(it.day).short} · \${esc(it.startTime)}</span>
+                    <span class="badge">\${STATUS_META[it.status] || "現場購票"}</span>
+                  </div>
+                  <h4 class="serif" style="margin:8px 0 0;font-size:15.5px;">\${cat.icon} \${esc(it.title)}</h4>
+                  \${it.location ? \`<div class="item-loc">📍 \${esc(it.location)}</div>\` : ""}
+                </div>
+                <div class="ticket-bot">
+                  <div>
+                    <div class="mono" style="font-size:10px;color:var(--stone);">BOOKING REFERENCE</div>
+                    <div class="mono" style="font-size:13.5px;font-weight:800;">\${esc(it.bookingRef || "現場憑證 / 無代號")}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    \${it.bookingRef ? \`<button class="btn" onclick="copyText('\${esc(it.bookingRef)}','已複製預約代號')">複製代號</button>\` : ""}
+                    <button class="btn btn-primary" onclick="openSheet(DATA.items.find(x=>x.id==='\${it.id}'))">詳情</button>
+                  </div>
+                </div>
+              </div>
+            \`;
+          });
+        }
+      } else {
+        const base = DATA.baseCurrency || "TWD";
+        const meta = DATA.currencies[convCur] || { code: convCur, name: convCur, symbol: convCur + " ", quick: [10, 50, 100] };
+        const baseMeta = DATA.currencies[base] || { name: base };
+        const outVal = Math.round(Number(convAmount || 0) * convRate);
+        const curOptions = Object.values(DATA.currencies).filter(c => c.code !== base).map(c =>
+          \`<option value="\${c.code}" \${c.code === convCur ? "selected" : ""}>\${c.code} \${c.name}</option>\`
+        ).join("");
+        html += \`
+          <div class="conv-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <div class="mono" style="font-size:10px;color:var(--indigo);font-weight:700;">CURRENCY CONVERTER</div>
+                <div class="serif" style="font-size:16px;font-weight:800;">💱 隨身多國匯率換算器</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="c-sel" class="select mono" style="width:auto;padding:6px 8px;font-size:12px;">\${curOptions}</select>
+                <button class="btn btn-primary" style="padding:7px 10px;font-size:11px;" onclick="refreshOnlineRate()">🔄 更新</button>
+              </div>
+            </div>
+            <div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--washi);border:1px solid var(--sand);font-size:11.5px;color:var(--stone);display:flex;justify-content:space-between;">
+              <span>1 \${convCur} = <strong class="mono" style="color:var(--sumi);">\${convRate}</strong> \${base}</span>
+              <span>\${esc(convSource)}</span>
+            </div>
+            <div class="conv-grid">
+              <div>
+                <div style="font-size:11px;color:var(--stone);margin-bottom:4px;">\${meta.name} (\${meta.code})</div>
+                <input id="c-in" type="number" class="input mono" value="\${convAmount}" />
+              </div>
+              <div>
+                <div style="font-size:11px;color:var(--stone);margin-bottom:4px;">約合\${baseMeta.name} (\${base})</div>
+                <div id="c-out" class="input mono" style="background:var(--paper);color:var(--indigo);">\${esc(fmtMoney(outVal, base))}</div>
+              </div>
+            </div>
+            <div class="quick-row">
+              \${(meta.quick || [10, 50, 100]).map(q => \`<button class="mono" onclick="convAmount=\${q};render()">\${meta.symbol}\${q.toLocaleString()}</button>\`).join("")}
+            </div>
+          </div>
+        \`;
+      }
+
+      root.innerHTML = html;
+
+      const cSel = document.getElementById("c-sel");
+      if (cSel) {
+        cSel.onchange = () => {
+          convCur = cSel.value;
+          const base = DATA.baseCurrency || "TWD";
+          convRate = convCur === DATA.currency
+            ? Number(DATA.exchangeRate || 1)
+            : Number(((DATA.ratesToTwd[convCur] || 1) / (DATA.ratesToTwd[base] || 1)).toPrecision(5));
+          convAmount = DATA.currencies[convCur]?.quick?.[1] || 100;
+          convSource = "離線基準匯率";
+          render();
+        };
+      }
+      const cIn = document.getElementById("c-in");
+      if (cIn) {
+        cIn.oninput = () => {
+          convAmount = Number(cIn.value) || 0;
+          const base = DATA.baseCurrency || "TWD";
+          document.getElementById("c-out").textContent = fmtMoney(Math.round(convAmount * convRate), base);
+        };
+      }
+    }
+
+    render();
+  <\/script>
+</body>
+</html>`;
+    }
+
+    function downloadPureMobileCompanionHtml(room) {
+      if (!room) return;
+      const htmlContent = buildOfflineMobileCompanionHtml(room);
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeTitle = (room.title || "行程").replace(/[\\/:*?"<>|\s]+/g, "_");
+      a.href = url;
+      a.download = `TabiNote_純淨手機旅伴_${safeTitle}.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("📲 已下載「純淨手機旅伴 (.html)」，打開只會顯示手機旅伴頁且可離線使用！", "success");
+    }
+
+    function openPureMobileShareModal(room) {
+      if (!room) return;
+      const pureMobileUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}&mode=mobile`;
+
+      openModal(`
+        <div class="p-5 border-b border-sand flex items-center justify-between bg-washi/70">
+          <div>
+            <span class="text-[11px] font-mono uppercase tracking-wider text-akane font-medium">Pure Mobile Companion</span>
+            <h3 class="font-serif text-lg font-bold">📲 手機專屬下載與「純淨手機旅伴」模式</h3>
+          </div>
+          <button id="pm-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+        </div>
+
+        <div class="p-6 space-y-5 overflow-y-auto text-sm">
+          <!-- 方法 1：下載離線純淨版檔案 -->
+          <div class="p-4 rounded-2xl bg-ivory border border-akane/35 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-akane">推薦方式 1 · 下載到手機（免登入・可離線・完全無其他資訊）</div>
+                <div class="font-serif font-bold text-base text-sumi mt-0.5">下載「純淨手機旅伴檔 (.html)」</div>
+              </div>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-matcha/15 text-matcha font-bold whitespace-nowrap">100% 獨立離線</span>
+            </div>
+            <p class="text-xs text-stone leading-relaxed">
+              只打包「隨身行程與『済』打卡」、「電子票券夾」與「多國匯率換算」三頁，完全移除儀表板、權限管理與後台。可直接傳到手機檔案 App 或透過 LINE 傳給旅伴，在飛機上沒網路也能開啟。
+            </p>
+            <button id="pm-download-html" class="w-full py-2.5 px-4 rounded-xl bg-akane hover:bg-akane/90 text-white text-xs font-bold transition">
+              📥 立即下載純淨手機旅伴檔 (.html)
+            </button>
+          </div>
+
+          <!-- 方法 2：手機加入主畫面專屬連結 -->
+          <div class="p-4 rounded-2xl bg-washi border border-sand space-y-3">
+            <div>
+              <div class="text-xs font-bold text-indigo">推薦方式 2 · 手機「加入主畫面」當作專屬 App（保有即時同步）</div>
+              <div class="font-serif font-bold text-base text-sumi mt-0.5">純手機旅伴專屬連結 (<span class="font-mono text-xs">?mode=mobile</span>)</div>
+            </div>
+            <div class="flex gap-2">
+              <input readonly value="${escapeHtml(pureMobileUrl)}" class="flex-1 px-3 py-2 rounded-xl border border-sand bg-ivory font-mono text-[11px] text-stone" />
+              <button id="pm-copy-url" class="px-3.5 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 whitespace-nowrap">複製連結</button>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-sand/80 text-[11px] text-stone space-y-1 leading-relaxed">
+              <div><strong class="text-sumi">🍎 iPhone (Safari)：</strong>開啟上方連結 → 點底部「分享 ↑」→ 選擇「加入主畫面」，從桌面打開即只顯示手機旅伴。</div>
+              <div><strong class="text-sumi">🤖 Android (Chrome)：</strong>開啟上方連結 → 點右上角「⋮」→ 選擇「安裝應用程式 / 加到主畫面」，開啟即自動鎖定純淨手機旅伴頁。</div>
+            </div>
+          </div>
+
+          <!-- 方法 3：立即於目前視窗預覽 -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sand">
+            <span class="text-xs text-stone">想先看看手機純淨畫面的呈現效果？</span>
+            <button id="pm-preview-now" class="px-4 py-2 rounded-xl bg-sumi text-washi text-xs font-medium hover:bg-sumi/90 transition">
+              📱 立即切換至純淨手機旅伴模式
+            </button>
+          </div>
+        </div>
+      `, "max-w-xl");
+
+      document.getElementById("pm-close").onclick = closeModal;
+      document.getElementById("pm-download-html").onclick = () => {
+        downloadPureMobileCompanionHtml(room);
+      };
+      document.getElementById("pm-copy-url").onclick = () => {
+        copyToClipboard(pureMobileUrl, "已複製「純淨手機旅伴」專屬連結！");
+      };
+      document.getElementById("pm-preview-now").onclick = () => {
+        closeModal();
+        state.isPureMobileMode = true;
+        state.activeTab = "mobile";
+        showToast("已進入純淨手機旅伴模式（僅顯示手機旅伴頁）", "info");
+        render();
+      };
+    }
+
+    // =========================================================================
     // 14. RENDERING VIEWS
     // =========================================================================
     function render() {
@@ -3471,10 +4098,16 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
 
             <div class="p-7 space-y-5">
-              <div class="flex items-center gap-2.5 p-3 rounded-xl bg-washi border border-sand text-xs text-sumi/80">
-                <span class="text-base">🛡️</span>
-                <span>Firebase Auth 強制驗證・支援主控者限制成員可編輯之行程日期</span>
-              </div>
+              ${state.isPureMobileMode ? `
+                <div class="p-3 rounded-xl bg-matcha/10 border border-matcha/30 text-xs text-matcha font-medium">
+                  📱 <strong>純淨手機旅伴專屬入口：</strong>登入後將自動隱藏儀表板與後台，僅顯示手機旅伴頁面。
+                </div>
+              ` : `
+                <div class="flex items-center gap-2.5 p-3 rounded-xl bg-washi border border-sand text-xs text-sumi/80">
+                  <span class="text-base">🛡️</span>
+                  <span>Firebase Auth 強制驗證・支援主控者限制成員可編輯之行程日期</span>
+                </div>
+              `}
 
               ${state.pendingInviteCode ? `
                 <div class="p-3 rounded-xl bg-amber/10 border border-amber/30 text-xs text-amber font-medium">
@@ -3643,182 +4276,228 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const room = state.room;
       if (!room) return;
 
-      const myRole = getMyRole();
-      const roleMeta = ROLE_META[myRole] || ROLE_META.viewer;
-      const conflicts = detectTimeConflicts(room.items || []);
-      const membersCount = Object.keys(room.members || {}).length;
-      const cur = getRoomCurrency(room);
-      const base = getRoomBaseCurrency(room);
-      const rate = getRoomRate(room);
-      const allowedDays = getMyAllowedDays();
-
-      root.innerHTML = `
-        ${state.isDemoMode ? `
-          <div class="bg-sumi text-washi px-4 py-2 text-xs flex flex-wrap items-center justify-center gap-3">
-            <span>🧪 <strong>單機預覽體驗模式</strong> — 切換模擬角色測試權限：</span>
-            <div class="inline-flex bg-washi/10 p-0.5 rounded-lg">
-              ${["owner", "editor", "viewer"].map(r => `
-                <button data-sim-role="${r}" class="btn-sim-role px-2.5 py-1 rounded-md text-xs font-medium transition ${state.demoSimulatedRole === r ? "bg-akane text-white" : "text-washi/75 hover:text-white"}">
-                  ${ROLE_META[r].icon} ${ROLE_META[r].label}
-                </button>
-              `).join("")}
-            </div>
-            ${state.demoSimulatedRole === "editor" ? `
-              <span class="text-amber-300 text-[11px]">（目前可編輯：${escapeHtml(formatAllowedDaysSummary(allowedDays, room.startDate))}）</span>
-            ` : ""}
-          </div>
-        ` : ""}
-
-        ${state.pendingLiveRateOffer ? `
-          <div class="bg-matcha/10 border-b border-matcha/30 px-4 py-2 text-xs flex flex-wrap items-center justify-center gap-3 text-matcha">
-            <span>💱 偵測到今日最新線上匯率：<strong>1 ${state.pendingLiveRateOffer.from} ≈ ${formatRateDisplay(state.pendingLiveRateOffer.rate)} ${state.pendingLiveRateOffer.to}</strong>（目前房間為 ${formatRateDisplay(rate)}）</span>
-            <div class="flex gap-2">
-              <button id="banner-apply-rate" class="px-2.5 py-1 rounded-lg bg-matcha text-white font-medium hover:bg-matcha/90 transition">${isOwner() ? "一鍵套用並同步" : "本機套用預覽"}</button>
-              <button id="banner-dismiss-rate" class="px-2 py-1 rounded-lg border border-matcha/30 hover:bg-matcha/10 transition">略過</button>
-            </div>
-          </div>
-        ` : ""}
-
-        <header class="bg-ivory/95 backdrop-blur border-b border-sand sticky top-0 z-30">
-          <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <button id="ws-back" class="p-2 rounded-xl hover:bg-paper text-stone text-sm" title="返回大廳">←</button>
+      // 純淨手機旅伴模式：完全隱藏儀表板、成員權限、主控校對後台、房間設定、AI 匯入與通知條
+      if (state.isPureMobileMode) {
+        state.activeTab = "mobile";
+        root.innerHTML = `
+          <header class="bg-ivory/95 backdrop-blur border-b border-sand sticky top-0 z-30">
+            <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <h1 class="font-serif font-bold text-base sm:text-lg truncate">${escapeHtml(room.title)}</h1>
-                  <button id="ws-copy-code" class="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-paper border border-sand hover:bg-sand/60 transition" title="點擊複製邀請碼">${escapeHtml(state.roomId)}</button>
-                  <span class="hidden sm:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border font-medium ${roleMeta.badge}">${roleMeta.icon} ${roleMeta.label}</span>
-                </div>
-                <div class="flex items-center gap-2 text-[11px] text-stone truncate">
-                  <span class="inline-flex items-center gap-1">
-                    <span class="w-1.5 h-1.5 rounded-full ${state.isDemoMode ? "bg-amber" : "bg-matcha animate-pulse"}"></span>
-                    ${state.isDemoMode ? "單機預覽" : "即時同步中"}
+                <h1 class="font-serif font-bold text-base truncate text-sumi">${escapeHtml(room.title)}</h1>
+                <div class="flex items-center gap-2 text-[11px] text-stone">
+                  <span class="inline-flex items-center gap-1 text-matcha font-medium">
+                    <span class="w-1.5 h-1.5 rounded-full ${state.isDemoMode ? "bg-amber" : "bg-matcha"}"></span>
+                    手機旅伴
                   </span>
                   <span>·</span>
                   <span>${escapeHtml(getTripDateRangeText(room.startDate, room.daysCount))}</span>
+                </div>
+              </div>
+              <button id="pure-exit-btn" class="px-2.5 py-1.5 rounded-lg border border-sand/80 text-[11px] text-stone hover:bg-paper transition shrink-0" title="切回完整行程規劃版">
+                完整版
+              </button>
+            </div>
+          </header>
+          <main id="ws-main" class="max-w-lg mx-auto w-full px-3 py-4 flex-1"></main>
+        `;
+
+        document.getElementById("pure-exit-btn").onclick = () => {
+          state.isPureMobileMode = false;
+          state.activeTab = "dashboard";
+          const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+          window.history.replaceState({}, "", cleanUrl);
+          showToast("已切換回完整行程規劃版", "info");
+          render();
+        };
+
+        renderMobileTab(document.getElementById("ws-main"), room);
+        return;
+      }
+
+      const myRole = getMyRole();
+      const roleMeta = ROLE_META[myRole] || ROLE_META.viewer;
+      const membersCount = Object.keys(room.members || {}).length;
+      const docsCount = (room.rawDocs || []).length;
+      const offer = state.pendingLiveRateOffer;
+      const canImport = canEditItems() && canEditAnyDay();
+
+      root.innerHTML = `
+        <header class="bg-ivory/95 backdrop-blur border-b border-sand sticky top-0 z-30">
+          <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <button id="ws-back-lobby" class="px-2.5 py-1.5 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium transition shrink-0">← 大廳</button>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h1 class="font-serif font-bold text-base sm:text-lg truncate text-sumi">${escapeHtml(room.title)}</h1>
+                  <button id="ws-copy-code" class="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-paper border border-sand hover:bg-sand/70 transition shrink-0" title="點擊複製邀請碼">
+                    ${escapeHtml(state.roomId)}
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-stone mt-0.5">
+                  <span class="inline-flex items-center gap-1 ${state.isDemoMode ? "text-amber" : "text-matcha"} font-medium">
+                    <span class="w-1.5 h-1.5 rounded-full ${state.isDemoMode ? "bg-amber" : "bg-matcha"}"></span>
+                    ${state.isDemoMode ? "單機體驗模式" : "雲端即時同步"}
+                  </span>
                   <span>·</span>
-                  <span class="font-mono">${cur === base ? cur : `1 ${cur} ≈ ${formatRateDisplay(rate)} ${base}`}</span>
+                  <span>📅 ${escapeHtml(getTripDateRangeText(room.startDate, room.daysCount))}</span>
                 </div>
               </div>
             </div>
 
-            <div class="flex items-center gap-2">
-              <button id="ws-settings" class="px-3 py-1.5 rounded-xl border border-sand hover:bg-paper text-xs font-medium transition">⚙️ 房間設定</button>
-              ${canEditItems() ? `
-                <button id="ws-import" ${canEditAnyDay() ? "" : "disabled"} class="px-3 py-1.5 rounded-xl bg-akane hover:bg-akane/90 text-white text-xs font-medium transition disabled:opacity-45 disabled:cursor-not-allowed">✨ AI 智慧匯入</button>
+            <div class="flex flex-wrap items-center gap-2">
+              ${state.isDemoMode ? `
+                <select id="ws-demo-role" class="px-2.5 py-1.5 rounded-xl border border-amber/40 bg-amber/10 text-amber text-xs font-medium" title="切換單機體驗角色以測試權限">
+                  <option value="owner" ${state.demoSimulatedRole === "owner" ? "selected" : ""}>🧪 體驗：👑 主控者</option>
+                  <option value="editor" ${state.demoSimulatedRole === "editor" ? "selected" : ""}>🧪 體驗：✏️ 共同編輯</option>
+                  <option value="viewer" ${state.demoSimulatedRole === "viewer" ? "selected" : ""}>🧪 體驗：👁️ 僅限檢視</option>
+                </select>
               ` : `
-                <span class="px-3 py-1.5 rounded-xl bg-paper border border-sand text-stone text-xs font-medium">👁️ 僅限檢視模式</span>
+                <span class="text-xs px-2.5 py-1 rounded-full border font-medium ${roleMeta.badge}">${roleMeta.icon} ${roleMeta.label}</span>
               `}
+              ${canImport ? `<button id="ws-ai-import" class="px-3 py-1.5 rounded-xl bg-akane hover:bg-akane/90 text-white text-xs font-medium transition">✨ AI 匯入</button>` : ""}
+              <button id="ws-pure-mobile" class="px-3 py-1.5 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium transition">📲 純淨旅伴</button>
+              <button id="ws-settings" class="px-3 py-1.5 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium transition">⚙️ 房間設定</button>
+              <button id="ws-signout" class="px-2.5 py-1.5 rounded-xl border border-sand hover:bg-paper text-xs text-stone transition">登出</button>
             </div>
           </div>
 
-          <div class="max-w-6xl mx-auto px-3 sm:px-6 flex gap-1 border-t border-sand/60 overflow-x-auto no-scrollbar">
-            <button data-tab="dashboard" class="ws-tab px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "dashboard" ? "border-akane text-akane" : "border-transparent text-stone hover:text-sumi"}">
-              📊 行前儀表板 ${conflicts.length ? `<span class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-akane text-white font-mono">${conflicts.length}</span>` : ""}
+          <!-- Workspace Navigation Tabs -->
+          <div class="max-w-6xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-sand/60">
+            <button data-tab="dashboard" class="ws-tab-btn px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "dashboard" ? "border-akane text-akane font-bold" : "border-transparent text-stone hover:text-sumi"}">
+              📊 行程儀表板
             </button>
-            <button data-tab="mobile" class="ws-tab px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "mobile" ? "border-akane text-akane" : "border-transparent text-stone hover:text-sumi"}">
+            <button data-tab="mobile" class="ws-tab-btn px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "mobile" ? "border-akane text-akane font-bold" : "border-transparent text-stone hover:text-sumi"}">
               📱 手機旅伴
             </button>
-            <button data-tab="members" class="ws-tab px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "members" ? "border-akane text-akane" : "border-transparent text-stone hover:text-sumi"}">
-              👥 成員權限 <span class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-paper border border-sand text-sumi font-mono">${membersCount}</span>
+            <button data-tab="members" class="ws-tab-btn px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "members" ? "border-akane text-akane font-bold" : "border-transparent text-stone hover:text-sumi"}">
+              👥 成員與權限 (${membersCount})
             </button>
-            <button data-tab="owner" class="ws-tab px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "owner" ? "border-akane text-akane" : "border-transparent text-stone hover:text-sumi"}">
-              🛡️ 主控校對後台
+            <button data-tab="owner" class="ws-tab-btn px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition whitespace-nowrap ${state.activeTab === "owner" ? "border-akane text-akane font-bold" : "border-transparent text-stone hover:text-sumi"}">
+              🛡️ 主控校對後台 (${docsCount})
             </button>
           </div>
         </header>
 
-        <main id="ws-main" class="max-w-6xl mx-auto w-full px-3 sm:px-6 py-6 flex-1"></main>
+        ${offer ? `
+          <div class="bg-indigo/10 border-b border-indigo/25">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-indigo font-medium">
+                💱 偵測到最新線上匯率：<strong>1 ${escapeHtml(offer.from)} ≈ ${formatRateDisplay(offer.rate)} ${escapeHtml(offer.to)}</strong>（來源：${escapeHtml(offer.source)}）
+              </span>
+              <div class="flex items-center gap-2">
+                <button id="ws-apply-offer" class="px-3 py-1 rounded-lg bg-indigo text-white font-medium hover:bg-indigo/90 transition">${isOwner() ? "一鍵套用並同步" : "暫時套用預覽"}</button>
+                <button id="ws-dismiss-offer" class="px-2 py-1 rounded-lg text-stone hover:bg-paper transition">略過</button>
+              </div>
+            </div>
+          </div>
+        ` : ""}
+
+        <main id="ws-main" class="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 flex-1"></main>
       `;
 
-      if (state.isDemoMode) {
-        document.querySelectorAll(".btn-sim-role").forEach(btn => {
-          btn.onclick = () => {
-            state.demoSimulatedRole = btn.dataset.simRole;
-            showToast(`已切換模擬身分為「${ROLE_META[state.demoSimulatedRole].label}」`, "info");
-            render();
-          };
-        });
+      document.getElementById("ws-back-lobby").onclick = leaveWorkspace;
+      document.getElementById("ws-copy-code").onclick = () => copyToClipboard(state.roomId, `已複製邀請碼 ${state.roomId}`);
+      document.getElementById("ws-pure-mobile").onclick = () => openPureMobileShareModal(room);
+      document.getElementById("ws-settings").onclick = openRoomSettingsModal;
+      document.getElementById("ws-signout").onclick = handleSignOut;
+
+      const demoRoleSel = document.getElementById("ws-demo-role");
+      if (demoRoleSel) {
+        demoRoleSel.onchange = () => {
+          state.demoSimulatedRole = demoRoleSel.value;
+          showToast(`單機模式已切換為「${ROLE_META[state.demoSimulatedRole].label}」視角`, "info");
+          render();
+        };
       }
-      if (state.pendingLiveRateOffer) {
-        document.getElementById("banner-apply-rate").onclick = async () => {
-          const offer = state.pendingLiveRateOffer;
+
+      const aiImportBtn = document.getElementById("ws-ai-import");
+      if (aiImportBtn) aiImportBtn.onclick = openAiImportModal;
+
+      if (offer) {
+        document.getElementById("ws-apply-offer").onclick = async () => {
+          const accepted = state.pendingLiveRateOffer;
           state.pendingLiveRateOffer = null;
+          if (!accepted) return;
           if (isOwner()) {
             await safeUpdateRoom({
-              exchangeRate: offer.rate,
-              rateSource: `即時線上匯率 (${offer.source})`,
-              rateUpdatedAt: offer.updatedAt
-            }, `已套用最新線上匯率：1 ${offer.from} ≈ ${formatRateDisplay(offer.rate)} ${offer.to}`);
+              exchangeRate: accepted.rate,
+              rateSource: `即時線上匯率 (${accepted.source})`,
+              rateUpdatedAt: accepted.updatedAt
+            }, `已更新即時匯率：1 ${accepted.from} ≈ ${formatRateDisplay(accepted.rate)} ${accepted.to}`);
           } else {
-            state.room = { ...state.room, exchangeRate: offer.rate, rateSource: `本機預覽 (${offer.source})`, rateUpdatedAt: offer.updatedAt };
-            showToast("已套用本機即時匯率預覽", "success");
+            state.room = { ...state.room, exchangeRate: accepted.rate, rateSource: `本機預覽 (${accepted.source})`, rateUpdatedAt: accepted.updatedAt };
+            showToast(`已套用本機預覽匯率：1 ${accepted.from} ≈ ${formatRateDisplay(accepted.rate)} ${accepted.to}`, "success");
             render();
           }
         };
-        document.getElementById("banner-dismiss-rate").onclick = () => {
+        document.getElementById("ws-dismiss-offer").onclick = () => {
           state.pendingLiveRateOffer = null;
           render();
         };
       }
 
-      document.getElementById("ws-back").onclick = leaveWorkspace;
-      document.getElementById("ws-copy-code").onclick = () => copyToClipboard(state.roomId, `已複製邀請碼：${state.roomId}`);
-      document.getElementById("ws-settings").onclick = openRoomSettingsModal;
-      if (canEditItems() && canEditAnyDay()) document.getElementById("ws-import").onclick = openAiImportModal;
-      document.querySelectorAll(".ws-tab").forEach(btn => {
-        btn.onclick = () => { state.activeTab = btn.dataset.tab; render(); };
+      document.querySelectorAll(".ws-tab-btn").forEach(btn => {
+        btn.onclick = () => {
+          state.activeTab = btn.dataset.tab;
+          render();
+        };
       });
 
       const mainEl = document.getElementById("ws-main");
-      if (state.activeTab === "dashboard") renderDashboardTab(mainEl, room, conflicts);
-      else if (state.activeTab === "mobile") renderMobileTab(mainEl, room);
+      if (state.activeTab === "mobile") renderMobileTab(mainEl, room);
       else if (state.activeTab === "members") renderMembersTab(mainEl, room);
       else if (state.activeTab === "owner") renderOwnerTab(mainEl, room);
+      else renderDashboardTab(mainEl, room);
     }
 
-    // --- TAB 1: TRAVEL DASHBOARD (Multi-Currency Totals + Split-Bill + Search + Conflict Auto-Shift) ---
-    function renderDashboardTab(container, room, conflicts) {
+    // --- TAB 1: ITINERARY DASHBOARD ---
+    function renderDashboardTab(container, room) {
       const items = room.items || [];
+      const maxDays = Math.max(1, Number(room.daysCount || 5));
       const cur = getRoomCurrency(room);
       const base = getRoomBaseCurrency(room);
       const rate = getRoomRate(room);
       const budgetBase = Number(room.budgetBase ?? room.budgetTwd ?? 45000);
 
-      // Multi-currency aggregated totals
-      const totalBase = Math.round(items.reduce((s, it) => s + convertAmountToBase(getItemCost(it), getItemCurrency(it, room), room), 0));
-      const totalRoomCur = Math.round(items.reduce((s, it) => s + convertAmountToRoomCurrency(getItemCost(it), getItemCurrency(it, room), room), 0));
-      const budgetPct = Math.min(100, Math.round((totalBase / Math.max(1, budgetBase)) * 100));
+      const totalBase = Math.round(
+        items.reduce((s, it) => s + convertAmountToBase(getItemCost(it), getItemCurrency(it, room), room), 0)
+      );
+      const totalRoomCur = Math.round(
+        items.reduce((s, it) => s + convertAmountToRoomCurrency(getItemCost(it), getItemCurrency(it, room), room), 0)
+      );
+      const budgetPct = budgetBase > 0 ? Math.min(100, Math.round((totalBase / budgetBase) * 100)) : 0;
+      const breakdownEntries = Object.entries(getCurrencyBreakdown(items, room));
 
-      const rawBreakdown = getCurrencyBreakdown(items, room);
-      const breakdownEntries = Object.entries(rawBreakdown);
-
-      const defaultMembersCount = Math.max(1, Object.keys(room.members || {}).length);
-      const splitPeople = Math.max(1, Number(state.splitCount || defaultMembersCount));
-      const perPersonBase = Math.round(totalBase / splitPeople);
+      const splitPeople = state.splitCount ?? Math.max(1, Object.keys(room.members || {}).length);
+      const perPersonBase = Math.round(totalBase / Math.max(1, splitPeople));
 
       const confirmedCount = items.filter(i => i.status === "confirmed").length;
-      const pendingOrOnsite = items.filter(i => i.status !== "confirmed").length;
       const confirmPct = items.length ? Math.round((confirmedCount / items.length) * 100) : 0;
+      const pendingOrOnsite = items.length - confirmedCount;
+
+      const conflicts = detectTimeConflicts(items);
+      const conflictIds = new Set(conflicts.flatMap(c => [c.a.id, c.b.id]));
 
       const catTotalsBase = {};
-      Object.keys(CATEGORY_META).forEach(k => catTotalsBase[k] = 0);
-      items.forEach(i => {
-        const c = normalizeCategory(i.category);
-        catTotalsBase[c] = (catTotalsBase[c] || 0) + convertAmountToBase(getItemCost(i), getItemCurrency(i, room), room);
+      Object.keys(CATEGORY_META).forEach(k => { catTotalsBase[k] = 0; });
+      items.forEach(it => {
+        const c = normalizeCategory(it.category);
+        catTotalsBase[c] = (catTotalsBase[c] || 0) + convertAmountToBase(getItemCost(it), getItemCurrency(it, room), room);
       });
 
-      const maxDays = Number(room.daysCount || 5);
       const q = (state.searchQuery || "").trim().toLowerCase();
       const filtered = items
-        .filter(i => state.selectedDay === 0 || Number(i.day) === Number(state.selectedDay))
-        .filter(i => state.filterCategory === "all" || normalizeCategory(i.category) === state.filterCategory)
-        .filter(i => state.filterStatus === "all" || i.status === state.filterStatus)
-        .filter(i => !q || [i.title, i.location, i.bookingRef, i.notes].some(v => String(v || "").toLowerCase().includes(q)))
-        .sort((a, b) => (a.day - b.day) || ((timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)));
-
-      const conflictIds = new Set();
-      conflicts.forEach(c => { conflictIds.add(c.a.id); conflictIds.add(c.b.id); });
+        .filter(it => {
+          if (state.selectedDay > 0 && Number(it.day) !== Number(state.selectedDay)) return false;
+          if (state.filterCategory !== "all" && normalizeCategory(it.category) !== state.filterCategory) return false;
+          if (state.filterStatus !== "all" && it.status !== state.filterStatus) return false;
+          if (q) {
+            const hay = `${it.title || ""} ${it.location || ""} ${it.bookingRef || ""} ${it.notes || ""}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (Number(a.day) - Number(b.day)) || ((timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)));
 
       const myRole = getMyRole();
       const allowedDays = getMyAllowedDays();
@@ -4070,6 +4749,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
               <div class="bg-ivory border border-sand rounded-2xl p-5 shadow-editorial space-y-3">
                 <h3 class="font-serif font-bold text-base">快速協作、匯出與備份工具</h3>
+                <button id="btn-pure-mobile-download" class="w-full py-2.5 px-4 rounded-xl bg-akane hover:bg-akane/90 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm">
+                  <span>📲</span>
+                  <span>手機下載／純淨手機旅伴（只顯示旅伴頁）</span>
+                </button>
                 <button id="btn-export-pdf" class="w-full py-2.5 px-4 rounded-xl bg-indigo hover:bg-indigo/90 text-white text-xs font-medium transition flex items-center justify-center gap-2 shadow-sm">
                   <span>📄</span>
                   <span>匯出完整行程 PDF（繁中不亂碼）</span>
@@ -4156,6 +4839,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           if (target) openItemModal(target);
         };
       });
+      document.getElementById("btn-pure-mobile-download").onclick = () => openPureMobileShareModal(room);
       document.getElementById("btn-export-pdf").onclick = () => exportItineraryToPdf(room);
       document.getElementById("btn-export-json").onclick = () => exportRoomJsonBackup(room);
       const importJsonBtn = document.getElementById("btn-import-json");
@@ -4189,6 +4873,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       container.innerHTML = `
         <div class="max-w-lg mx-auto space-y-5">
+          ${!state.isPureMobileMode ? `
+            <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-akane/5 border border-akane/25 text-xs">
+              <span class="text-sumi/85 font-medium">📲 想讓手機只顯示此旅伴頁？</span>
+              <button id="mob-open-pure-modal" class="px-3 py-1.5 rounded-xl bg-akane text-white text-[11px] font-bold hover:bg-akane/90 transition shrink-0">
+                下載／安裝純淨版
+              </button>
+            </div>
+          ` : ""}
+
           <!-- Sub-View Switcher (3-Column Single Row) -->
           <div class="grid grid-cols-3 gap-1.5 p-1.5 bg-paper rounded-2xl border border-sand">
             <button id="mob-sub-itin" class="px-1.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold leading-snug transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs" : "text-stone hover:text-sumi"}">
@@ -4340,6 +5033,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       `;
 
       state.lastStampedId = null;
+
+      const pureModalBtn = document.getElementById("mob-open-pure-modal");
+      if (pureModalBtn) pureModalBtn.onclick = () => openPureMobileShareModal(room);
 
       document.getElementById("mob-sub-itin").onclick = () => { state.mobileSubView = "itinerary"; render(); };
       document.getElementById("mob-sub-tix").onclick = () => { state.mobileSubView = "tickets"; render(); };
