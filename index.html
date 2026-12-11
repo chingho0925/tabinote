@@ -158,6 +158,19 @@
     }
 
     /* Staggered fade-up animation */
+    @keyframes nextPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(200, 90, 50, 0.0); }
+      50% { box-shadow: 0 0 0 5px rgba(200, 90, 50, 0.18); }
+    }
+    .next-stop { border-color: #C85A32 !important; animation: nextPulse 2.4s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(12px); }
       to { opacity: 1; transform: translateY(0); }
@@ -916,6 +929,7 @@
       // Owner Console State
       selectedRawDocId: null,
       demoRoomsMap: {},
+      checksCollapsed: false,
     };
 
     // Listen for responsive breakpoint transitions (Mobile <-> Tablet <-> Desktop)
@@ -1130,6 +1144,118 @@
         }
       });
       return conflicts;
+    }
+
+    const DEFAULT_DURATION_MINS = { hotel: 30, transport: 45, food: 60, spot: 90, shopping: 60 };
+    function itemEffectiveRange(it) {
+      const s = timeToMinutes(it.startTime);
+      if (s === null) return null;
+      const e = timeToMinutes(it.endTime);
+      const explicit = e !== null && e > s;
+      return { s, e: explicit ? e : s + (DEFAULT_DURATION_MINS[normalizeCategory(it.category)] || 60), explicit };
+    }
+
+    // 補強檢查：缺結束時間的項目以預設時長推算重疊；相鄰行程地點不同且間隔不足 20 分鐘則警示
+    function detectScheduleWarnings(items) {
+      const warnings = [];
+      const byDay = {};
+      (items || []).forEach(it => { (byDay[it.day] = byDay[it.day] || []).push(it); });
+      Object.keys(byDay).forEach(dayStr => {
+        const list = byDay[dayStr]
+          .map(it => ({ it, r: itemEffectiveRange(it) }))
+          .filter(x => x.r)
+          .sort((a, b) => a.r.s - b.r.s);
+        for (let i = 0; i < list.length - 1; i++) {
+          const a = list[i], b = list[i + 1];
+          const overlap = a.r.e > b.r.s;
+          if (overlap) {
+            if (!(a.r.explicit && b.r.explicit)) warnings.push({ day: Number(dayStr), a: a.it, b: b.it, type: "implied" });
+            continue;
+          }
+          const gap = b.r.s - a.r.e;
+          const locA = (a.it.location || "").trim(), locB = (b.it.location || "").trim();
+          if (gap < 20 && locA && locB && locA !== locB) warnings.push({ day: Number(dayStr), a: a.it, b: b.it, type: "tight", gap });
+        }
+      });
+      return warnings;
+    }
+
+    function buildTripChecks(r, items, conflicts, totalBase, budgetBase) {
+      const maxDays = Number(r.daysCount || 5);
+      const base = getRoomBaseCurrency(r);
+      const warns = detectScheduleWarnings(items);
+      const implied = warns.filter(w => w.type === "implied");
+      const tight = warns.filter(w => w.type === "tight");
+      const emptyDays = [];
+      for (let d = 1; d <= maxDays; d++) if (!items.some(it => Number(it.day) === d)) emptyDays.push(d);
+      const outOfRange = items.filter(it => !(Number(it.day) >= 1 && Number(it.day) <= maxDays));
+      const startOk = Boolean(r.startDate) && !Number.isNaN(new Date(r.startDate).getTime());
+      const pending = items.filter(it => it.status === "pending");
+      const noRef = items.filter(it => it.status === "confirmed" && !(it.bookingRef || "").trim());
+      const noLoc = items.filter(it => !(it.location || "").trim());
+      const pct = Math.round((totalBase / Math.max(1, budgetBase)) * 100);
+      const overlapCount = conflicts.length + implied.length;
+      const checks = [];
+      checks.push(!startOk
+        ? { level: "bad", label: "日期核對", detail: "尚未設定有效的出發日期" }
+        : outOfRange.length > 0
+          ? { level: "bad", label: "日期核對", detail: `${outOfRange.length} 項行程的 Day 超出 1–${maxDays} 天範圍` }
+          : { level: "ok", label: "日期核對", detail: `${r.startDate} 起共 ${maxDays} 天` });
+      checks.push({
+        level: pct > 100 ? "bad" : pct >= 90 ? "warn" : "ok",
+        label: "預算控管",
+        detail: `已規劃 ${formatMoney(totalBase, base)} / 預算 ${formatMoney(budgetBase, base)}（${pct}%）`
+      });
+      checks.push(pending.length > 0
+        ? { level: "warn", label: "預約狀態", detail: `${pending.length} 項待預約`, action: "status:pending" }
+        : { level: "ok", label: "預約狀態", detail: "沒有待預約項目" });
+      if (noRef.length > 0) checks.push({ level: "warn", label: "預約代號", detail: `${noRef.length} 項已確認但未填代號`, action: "status:confirmed" });
+      checks.push(overlapCount > 0
+        ? { level: "bad", label: "時段衝突", detail: `${conflicts.length} 組明確重疊` + (implied.length ? `、${implied.length} 組依預設時長推算可能重疊` : "") }
+        : { level: "ok", label: "時段衝突", detail: "沒有重疊" });
+      if (tight.length > 0) checks.push({ level: "warn", label: "移動緩衝", detail: `${tight.length} 處相鄰行程地點不同且間隔不足 20 分鐘` });
+      if (emptyDays.length > 0) checks.push({ level: "warn", label: "空白天數", detail: emptyDays.map(d => `Day ${d}`).join("、") + " 尚無行程", action: `day:${emptyDays[0]}` });
+      if (noLoc.length > 0) checks.push({ level: "warn", label: "地點", detail: `${noLoc.length} 項未填地點，無法產生地圖連結` });
+      return checks;
+    }
+
+    function renderTripChecksPanel(checks) {
+      const issues = checks.filter(c => c.level !== "ok").length;
+      const icon = { ok: "✓", warn: "⚠️", bad: "✗" };
+      const color = { ok: "text-matcha", warn: "text-amber", bad: "text-akane" };
+      return `
+        <details id="trip-checks" class="p-4 rounded-2xl bg-ivory border border-sand shadow-editorial" ${(!state.checksCollapsed && issues > 0) || (!state.checksCollapsed && false) ? "open" : ""}>
+          <summary class="cursor-pointer text-xs font-bold text-sumi flex items-center justify-between gap-2">
+            <span>🧭 行前檢查</span>
+            <span class="${issues > 0 ? "text-akane" : "text-matcha"} font-medium">${issues > 0 ? `${issues} 項需注意` : "全部通過"}</span>
+          </summary>
+          <div class="mt-3 space-y-2">
+            ${checks.map(c => `
+              <div class="flex items-start gap-2 text-xs">
+                <span class="${color[c.level]} font-bold w-4 shrink-0">${icon[c.level]}</span>
+                <div class="min-w-0 flex-1 break-words"><span class="font-medium text-sumi">${c.label}</span><span class="text-stone">：${escapeHtml(c.detail)}</span></div>
+                ${c.action ? `<button type="button" data-check-action="${c.action}" class="btn-check-action shrink-0 px-2 py-1 rounded-lg bg-indigo/10 text-indigo hover:bg-indigo/15 font-medium transition">查看</button>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </details>
+      `;
+    }
+
+    function computeNextStopId(dayItems, room, dayNum) {
+      if (!room?.startDate) return null;
+      const p = String(room.startDate).split("-").map(Number);
+      if (p.length < 3 || p.some(Number.isNaN)) return null;
+      const target = new Date(p[0], p[1] - 1, p[2] + Number(dayNum) - 1);
+      const now = new Date();
+      if (target.getFullYear() !== now.getFullYear() || target.getMonth() !== now.getMonth() || target.getDate() !== now.getDate()) return null;
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const next = dayItems.find(it => {
+        if (isItemChecked(it)) return false;
+        const rg = itemEffectiveRange(it);
+        return rg && rg.e > nowMins;
+      });
+      return next ? next.id : null;
     }
 
     function isSameDayIso(isoStr) {
@@ -4808,6 +4934,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </div>
         </div>
 
+        ${renderTripChecksPanel(buildTripChecks(r, items, conflicts, totalBase, budgetBase))}
+
         <!-- Time Conflict Banner -->
         ${conflicts.length > 0 ? `
           <div class="p-4 rounded-2xl bg-akane/10 border border-akane/35 space-y-2.5">
@@ -5060,6 +5188,17 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const statusSelect = document.getElementById("dash-status");
       if (statusSelect) statusSelect.onchange = (e) => { state.filterStatus = e.target.value; render(); };
 
+      const checksEl = document.getElementById("trip-checks");
+      if (checksEl) checksEl.addEventListener("toggle", () => { state.checksCollapsed = !checksEl.open; });
+      document.querySelectorAll(".btn-check-action").forEach(btn => {
+        btn.onclick = () => {
+          const [kind, val] = (btn.dataset.checkAction || "").split(":");
+          if (kind === "status") { state.filterStatus = val; state.selectedDay = 0; }
+          if (kind === "day") { state.selectedDay = Number(val) || 0; state.filterStatus = "all"; }
+          render();
+        };
+      });
+
       const addBtn = document.getElementById("btn-add-item");
       if (addBtn) addBtn.onclick = () => openItemModal(null);
 
@@ -5096,6 +5235,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const dayItems = items
         .filter(it => Number(it.day) === state.mobileDay)
         .sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
+
+      const nextStopId = computeNextStopId(dayItems, r, state.mobileDay);
 
       const ticketItems = items
         .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeCategory(it.category)))
@@ -5202,19 +5343,21 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
                   const checked = isItemChecked(it);
                   const justStamped = state.lastStampedId === it.id && checked;
+                  const isNext = it.id === nextStopId;
                   const cost = getItemCost(it);
                   const itemCur = getItemCurrency(it, r);
                   return `
-                    <div class="bg-ivory border ${checked ? "border-akane/40 bg-akane/[0.02]" : "border-sand"} rounded-2xl p-4 shadow-editorial flex items-center justify-between gap-3">
+                    <div class="bg-ivory border ${checked ? "border-akane/40 bg-akane/[0.02]" : "border-sand"} rounded-2xl p-4 shadow-editorial flex items-center justify-between gap-3${isNext ? " next-stop" : ""}">
                       <div data-sheet-id="${escapeHtml(it.id)}" class="sheet-trigger flex-1 min-w-0 cursor-pointer">
                         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
                           <span class="font-mono font-bold text-indigo">${escapeHtml(it.startTime)}</span>
+                          ${isNext ? `<span class="px-2 py-0.5 rounded text-[10px] bg-akane text-white font-bold">下一站</span>` : ""}
                           <span class="px-2 py-0.5 rounded border text-[10px] ${cat.badge}">${cat.icon} ${cat.label}</span>
                           ${it.bookingRef ? `<span class="font-mono text-[10px] text-indigo bg-paper px-1.5 py-0.5 rounded border border-sand">#${escapeHtml(it.bookingRef)}</span>` : ""}
                           ${cost > 0 ? `<span class="font-mono text-[10px] text-stone bg-washi px-1.5 py-0.5 rounded border border-sand">${formatMoney(cost, itemCur)}</span>` : ""}
                         </div>
                         <h4 class="mt-1.5 font-serif text-base font-bold leading-snug break-words ${checked ? "line-through text-stone" : "text-sumi"}">${escapeHtml(it.title)}</h4>
-                        ${it.location ? `<div class="mt-1 text-xs text-stone truncate">📍 ${escapeHtml(it.location)}</div>` : ""}
+                        ${it.location ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.location)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="mt-1 block text-xs text-indigo hover:underline truncate">📍 ${escapeHtml(it.location)} ↗</a>` : ""}
                       </div>
 
                       <button data-stamp-id="${escapeHtml(it.id)}" class="stamp-trigger shrink-0 w-12 h-12 rounded-full flex items-center justify-center transition cursor-pointer ${checked ? `hanko-seal text-base ${justStamped ? "hanko-stamped" : ""}` : "border-2 border-dashed border-sand text-stone hover:border-akane/50 text-[11px] font-medium"}">
