@@ -1991,6 +1991,7 @@
       state.pendingLiveRateOffer = null;
       state.convCurrency = null;
       state.convRate = null;
+      state.ownVersions = new Set();
 
       if (state.isDemoMode) {
         const demoRoom = state.demoRoomsMap[roomId];
@@ -2033,6 +2034,13 @@
             showToast("您已被主控者移出此行程房間，連線已中斷", "error");
             removeCachedRoom(state.user.uid, roomId);
             leaveWorkspace();
+            return;
+          }
+
+          // 我方連續寫入 v1、v2 時，伺服器可能先回送 v1 的快照；若直接套用會把畫面倒退回舊版，
+          // 下一次編輯又被誤判為版本衝突、或以舊陣列覆蓋掉 v2。已知是自己較舊的版本就略過。
+          if (!fromCache && state.room && data.updatedAt && data.updatedAt !== state.room.updatedAt &&
+              state.ownVersions?.has(data.updatedAt)) {
             return;
           }
 
@@ -2148,6 +2156,7 @@
       const roomRef = doc(db, "rooms", state.roomId);
       state.lastWriteErrorCode = null;
       try {
+        let committed = null;
         await runTransaction(db, async (tx) => {
           const snap = await tx.get(roomRef);
           if (!snap.exists()) throw Object.assign(new Error("房間不存在"), { code: "not-found" });
@@ -2162,9 +2171,16 @@
             payload = { ...sanitized, members: merged };
           }
           tx.update(roomRef, payload);
+          committed = payload;
         });
-        // 伺服器回傳最新快照前先記住新版本，避免連續快速編輯被誤判為版本衝突
-        if (state.room) state.room = { ...state.room, updatedAt: sanitized.updatedAt };
+        // 伺服器回傳最新快照前，先把「剛寫入的內容」整份套用到本機（不只版本號）。
+        // 否則連續快速編輯時，第二次編輯會以舊的 items 陣列為基礎，把第一次的修改蓋掉。
+        if (state.room && committed) {
+          state.room = { ...state.room, ...committed };
+          if (!state.ownVersions) state.ownVersions = new Set();
+          state.ownVersions.add(sanitized.updatedAt);
+          if (state.ownVersions.size > 50) state.ownVersions.delete(state.ownVersions.values().next().value);
+        }
         if (successMsg) showToast(successMsg, "success");
         return true;
       } catch (err) {
