@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="TabiNote 旅伴" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#FAF8F5" />
-  <title>旅行手帳 TabiNote — 全球自由行智慧行程規劃與手機旅伴</title>
+  <title>旅行手帳 TabiNote</title>
 
   <!-- Google Fonts: Noto Serif TC, Noto Sans TC, DM Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -2968,7 +2968,7 @@
               <h3 class="font-serif text-lg font-bold">⚙️ 房間設定</h3>
               <span class="font-mono text-xs px-2 py-0.5 rounded bg-paper border border-sand font-bold">${escapeHtml(state.roomId)}</span>
             </div>
-            ${!owner ? `<div class="mt-1 text-xs text-amber-ink font-medium">🔒 僅主控者可修改房間設定（目前為檢視狀態）</div>` : `<div class="mt-0.5 text-xs text-stone">修改後將即時同步至所有旅伴畫面</div>`}
+            ${!owner ? `<div class="mt-1 text-xs text-amber-ink font-medium">🔒 僅主控者可修改房間設定（目前為檢視狀態）</div>` : ""}
           </div>
           <button aria-label="關閉" id="rs-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
@@ -4974,8 +4974,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </button>
             </div>
 
-            <div class="mt-6 pt-5 border-t border-sand text-xs text-stone flex items-center justify-between">
-              <span>🔒 Firestore 安全規則保護</span>
+            <div class="mt-6 pt-5 border-t border-sand text-xs text-stone flex items-center justify-center">
               <span>支援手機・平板・電腦</span>
             </div>
           </div>
@@ -5926,13 +5925,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       // Reusable Itinerary & Tickets Column Markup
       const renderPrimaryCompanionColumn = () => `
         <div class="space-y-4">
-          ${!isPureMode ? `
-            <div class="p-3 rounded-2xl bg-matcha/10 border border-matcha/25 flex items-center justify-between gap-2 text-xs">
-              <span class="text-sumi">📲 想要不含管理後台的<strong>純淨手機版</strong>或離線單檔？</span>
-              <button id="btn-mobile-tab-pure-modal" class="px-3 py-1.5 rounded-xl bg-matcha text-white font-medium hover:bg-matcha/90 whitespace-nowrap shrink-0">取得專屬版</button>
-            </div>
-          ` : ""}
-
           <!-- Sub-view Switcher: 3 tabs on mobile/tablet, 2 tabs on desktop (since converter is pinned right) -->
           <div class="grid ${isDesktopSplit ? "grid-cols-2" : "grid-cols-3"} gap-1.5 p-1.5 rounded-2xl bg-paper border border-sand">
             <button data-msub="itinerary" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
@@ -6086,10 +6078,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
             <div class="col-span-5 sticky top-28 space-y-4">
               ${renderConverterCard()}
-              <div class="p-4 rounded-2xl bg-ivory border border-sand text-xs text-stone space-y-1.5">
-                <div class="font-bold text-sumi">💡 電腦／平板雙欄旅伴視角</div>
-                <p class="leading-relaxed">左側可快速瀏覽每日行程並蓋上「済」完成章或複製票券代號；右側常駐多國匯率換算器，無須來回切換分頁。</p>
-              </div>
             </div>
           </div>
         `;
@@ -6105,9 +6093,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (state.lastStampedId) {
         setTimeout(() => { state.lastStampedId = null; }, 500);
       }
-
-      const pureModalBtn = document.getElementById("btn-mobile-tab-pure-modal");
-      if (pureModalBtn) pureModalBtn.onclick = openPureMobileShareModal;
 
       document.querySelectorAll(".msub-btn").forEach(b => {
         b.onclick = () => { state.mobileSubView = b.dataset.msub; render(); };
@@ -6365,9 +6350,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                       </div>
 
                       <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                        ${isRoomOwner ? `
-                          <span class="text-xs text-amber-ink font-medium px-2">房間建立者（全日期最高權限）</span>
-                        ` : owner ? `
+                        ${isRoomOwner ? "" : owner ? `
                           <select data-member-uid="${escapeHtml(m.uid)}" class="sel-member-role px-3 py-2 rounded-xl border border-sand bg-washi text-xs font-medium">
                             <option value="editor" ${roleKey === "editor" ? "selected" : ""}>✏️ 共同編輯</option>
                             <option value="viewer" ${roleKey === "viewer" ? "selected" : ""}>👁️ 僅限檢視</option>
