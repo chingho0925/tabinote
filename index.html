@@ -1015,6 +1015,9 @@
 
       // Owner Console State
       selectedRawDocId: null,
+      memberEmails: {},
+      unsubMemberEmails: null,
+      memberEmailsRoomId: null,
       demoRoomsMap: {},
       checksCollapsed: false,
     };
@@ -1694,7 +1697,7 @@
         [user.uid]: {
           uid: user.uid,
           name: user.displayName || "旅行主控者",
-          email: "", // 與旅伴一致：不在可被其他成員讀取的 members 內存放 email
+          email: "",
           photoURL: user.photoURL || "",
           role: "owner",
           customDaysEnabled: false,
@@ -1903,6 +1906,9 @@
         return;
       }
       const uid = state.user.uid;
+      if (state.recentRooms.length === 0) {
+        state.recentRooms = getCachedRooms(uid);
+      }
       state.lobbyLoading = true;
       render();
 
@@ -2070,7 +2076,7 @@
             [`members.${state.user.uid}`]: {
               uid: state.user.uid,
               name: state.user.displayName || "旅伴",
-              email: "", // 不在可被其他成員讀取的 members 內存放 email
+              email: "",
               photoURL: state.user.photoURL || "",
               role: assignedRole,
               customDaysEnabled: false,
@@ -2123,6 +2129,56 @@
       }
     }
 
+    async function syncMyMemberEmail(roomId) {
+      if (state.isDemoMode || !state.user?.uid || !state.user?.email || !roomId) return;
+      try {
+        await setDoc(doc(db, "rooms", roomId, "memberEmails", state.user.uid), {
+          email: state.user.email,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn("同步成員信箱略過:", err?.code || err?.message);
+      }
+    }
+
+    function stopMemberEmailsListener() {
+      if (state.unsubMemberEmails) { try { state.unsubMemberEmails(); } catch {} }
+      state.unsubMemberEmails = null;
+      state.memberEmailsRoomId = null;
+      state.memberEmails = {};
+    }
+
+    // 主控者專用：即時監聽 /rooms/{roomId}/memberEmails（旅伴開房寫入信箱後會立刻出現在成員分頁）
+    function startMemberEmailsListener(roomId) {
+      if (state.isDemoMode || !roomId || !isOwner()) {
+        stopMemberEmailsListener();
+        return;
+      }
+      if (state.unsubMemberEmails && state.memberEmailsRoomId === roomId) return; // 已在監聽
+      stopMemberEmailsListener();
+      state.memberEmailsRoomId = roomId;
+      state.unsubMemberEmails = onSnapshot(
+        collection(db, "rooms", roomId, "memberEmails"),
+        (snap) => {
+          if (state.roomId !== roomId) return;
+          const map = {};
+          snap.forEach(d => {
+            const email = d.data()?.email;
+            if (email) map[d.id] = email;
+          });
+          state.memberEmails = map;
+          if (state.view === "workspace" && state.activeTab === "members") render();
+        },
+        (err) => {
+          console.warn("監聽成員信箱清單失敗:", err?.code || err?.message);
+          if (state.memberEmailsRoomId === roomId) {
+            state.unsubMemberEmails = null;
+            state.memberEmailsRoomId = null;
+          }
+        }
+      );
+    }
+
     function enterRoom(roomId) {
       if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
       state.roomId = roomId;
@@ -2141,6 +2197,7 @@
       state.convRate = null;
       state.convRateSource = "";
       state.ownVersions = new Set();
+      stopMemberEmailsListener();
 
       if (state.isDemoMode) {
         const demoRoom = state.demoRoomsMap[roomId];
@@ -2176,6 +2233,7 @@
           render();
         }
       }, 8000);
+      let myEmailSynced = false; // 每次進房只補寫一次自己的信箱，避免每個即時快照都觸發寫入
       state.unsubRoom = onSnapshot(
         roomRef,
         { includeMetadataChanges: true },
@@ -2211,7 +2269,14 @@
 
           if (state.enterRoomTimer) { clearTimeout(state.enterRoomTimer); state.enterRoomTimer = null; }
           state.room = data;
-          if (!fromCache) pruneLocalChecked(data);
+          if (!fromCache) {
+            pruneLocalChecked(data);
+            if (!myEmailSynced) {
+              myEmailSynced = true;
+              syncMyMemberEmail(roomId);
+            }
+            startMemberEmailsListener(roomId);
+          }
           state.view = "workspace";
           if (state.isPureMobileMode) state.activeTab = "mobile";
           updateMobilePwaManifest(roomId, data.title || "旅行手帳");
@@ -2269,6 +2334,7 @@
       if (state.isDemoMode && state.roomId && state.room) { state.demoRoomsMap[state.roomId] = state.room; saveDemoRooms(); }
       state.roomId = null;
       state.room = null;
+      stopMemberEmailsListener();
       state.mobileHeaderMenuOpen = false;
       state.pendingLiveRateOffer = null;
       state.view = "lobby";
@@ -2549,6 +2615,7 @@
 
     async function handleSignOut() {
       if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
+      stopMemberEmailsListener();
       if (state.isDemoMode) {
         state.demoRoomsMap = {};
         state.isDemoMode = false;
@@ -2723,7 +2790,7 @@
 
       openConfirmModal(
         `確定要移出「${target.name}」嗎？`,
-        `移出後，${target.email || target.name} 將立即中斷連線並加入本房間封鎖名單，無法使用同一邀請碼重新進入（您隨時可在封鎖名單中解除封鎖）。`,
+        `移出後，${state.memberEmails?.[targetUid] || target.name} 將立即中斷連線並加入本房間封鎖名單，無法使用同一邀請碼重新進入（您隨時可在封鎖名單中解除封鎖）。`,
         "確認移出並封鎖",
         async () => {
           await safeUpdateRoom((room) => {
@@ -2735,7 +2802,7 @@
               [targetUid]: {
                 uid: targetUid,
                 name: target.name || "旅伴",
-                email: target.email || "",
+                email: "",
                 bannedAt: new Date().toISOString()
               }
             };
@@ -5421,9 +5488,58 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       document.getElementById("btn-demo-mode").onclick = startDemoMode;
     }
 
+    function openLobbyAddRoomModal() {
+      openModal(`
+        <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
+          <div>
+            <h3 class="font-serif text-lg font-bold">新增或加入旅行房間</h3>
+          </div>
+          <button aria-label="關閉" id="lobby-add-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+        </div>
+        <div class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
+          <div class="p-4 sm:p-5 rounded-2xl bg-washi border border-sand space-y-3">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
+              <h4 class="mt-1 font-serif text-base sm:text-lg font-bold text-sumi">建立全新旅行房間</h4>
+              <p class="mt-1 text-xs text-stone leading-relaxed">內建多國範本，自動帶入即時匯率與邀請碼。</p>
+            </div>
+            <button type="button" id="modal-btn-open-create" class="w-full py-3 px-5 rounded-2xl bg-akane hover:bg-akane/90 active:scale-[0.99] text-white text-sm font-medium shadow-editorial transition cursor-pointer">
+              ＋ 建立行程房間
+            </button>
+          </div>
+
+          <div class="p-4 sm:p-5 rounded-2xl bg-washi border border-sand space-y-3">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
+              <h4 class="mt-1 font-serif text-base sm:text-lg font-bold text-sumi">輸入邀請碼加入行程</h4>
+              <p class="mt-1 text-xs text-stone leading-relaxed">輸入邀請碼即可加入即時同步行程。</p>
+            </div>
+            <form id="modal-join-room-form" class="flex flex-col sm:flex-row gap-2">
+              <input id="modal-join-code-input" maxlength="12" placeholder="輸入邀請碼" class="w-full sm:flex-1 min-w-0 px-4 py-3 rounded-2xl border border-sand bg-ivory font-mono text-sm uppercase tracking-widest focus:outline-none focus:border-indigo" />
+              <button type="submit" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-indigo hover:bg-indigo/90 active:scale-[0.99] text-white text-sm font-medium transition cursor-pointer whitespace-nowrap">加入房間</button>
+            </form>
+          </div>
+        </div>
+      `, "max-w-lg");
+
+      document.getElementById("lobby-add-close").onclick = closeModal;
+      document.getElementById("modal-btn-open-create").onclick = () => {
+        closeModal();
+        openCreateRoomModal();
+      };
+      document.getElementById("modal-join-room-form").onsubmit = (e) => {
+        e.preventDefault();
+        const code = document.getElementById("modal-join-code-input").value;
+        closeModal();
+        joinRoomByCode(code);
+      };
+    }
+
     // --- VIEW 2: LOBBY ---
     function renderLobbyView(root) {
       const u = state.user;
+      const hasJoinedRooms = Array.isArray(state.recentRooms) && state.recentRooms.length > 0;
+
       root.innerHTML = `
         <header class="bg-ivory/90 backdrop-blur-xs border-b border-sand sticky top-0 z-30 pt-safe">
           <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -5442,37 +5558,39 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </div>
         </header>
 
-        <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 md:py-10 pb-safe space-y-7 sm:space-y-8">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-            <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up">
-              <div>
-                <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
-                <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">建立全新旅行房間</h2>
-                <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
-                  內建多國範本，自動帶入即時匯率與邀請碼。
-                </p>
+        <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 md:py-10 ${hasJoinedRooms ? "pb-28 sm:pb-32" : "pb-safe"} space-y-7 sm:space-y-8">
+          ${!hasJoinedRooms ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+              <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up">
+                <div>
+                  <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
+                  <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">建立全新旅行房間</h2>
+                  <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
+                    內建多國範本，自動帶入即時匯率與邀請碼。
+                  </p>
+                </div>
+                <div class="mt-5 sm:mt-6 flex flex-wrap gap-2.5">
+                  <button id="btn-open-create" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-akane hover:bg-akane/90 active:scale-[0.99] text-white text-sm font-medium shadow-editorial transition cursor-pointer">
+                    ＋ 建立行程房間
+                  </button>
+                </div>
               </div>
-              <div class="mt-5 sm:mt-6 flex flex-wrap gap-2.5">
-                <button id="btn-open-create" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-akane hover:bg-akane/90 active:scale-[0.99] text-white text-sm font-medium shadow-editorial transition cursor-pointer">
-                  ＋ 建立行程房間
-                </button>
-              </div>
-            </div>
 
-            <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up" style="animation-delay:0.06s">
-              <div>
-                <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
-                <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">輸入邀請碼加入行程</h2>
-                <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
-                  輸入邀請碼即可加入即時同步行程。
-                </p>
+              <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up" style="animation-delay:0.06s">
+                <div>
+                  <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
+                  <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">輸入邀請碼加入行程</h2>
+                  <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
+                    輸入邀請碼即可加入即時同步行程。
+                  </p>
+                </div>
+                <form id="join-room-form" class="mt-5 sm:mt-6 flex flex-col sm:flex-row gap-2">
+                  <input id="join-code-input" maxlength="12" placeholder="輸入邀請碼" class="w-full sm:flex-1 min-w-0 px-4 py-3 rounded-2xl border border-sand bg-washi font-mono text-sm uppercase tracking-widest focus:outline-none focus:border-indigo" />
+                  <button type="submit" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-indigo hover:bg-indigo/90 active:scale-[0.99] text-white text-sm font-medium transition cursor-pointer whitespace-nowrap">加入房間</button>
+                </form>
               </div>
-              <form id="join-room-form" class="mt-5 sm:mt-6 flex flex-col sm:flex-row gap-2">
-                <input id="join-code-input" maxlength="12" placeholder="輸入邀請碼" class="w-full sm:flex-1 min-w-0 px-4 py-3 rounded-2xl border border-sand bg-washi font-mono text-sm uppercase tracking-widest focus:outline-none focus:border-indigo" />
-                <button type="submit" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-indigo hover:bg-indigo/90 active:scale-[0.99] text-white text-sm font-medium transition cursor-pointer whitespace-nowrap">加入房間</button>
-              </form>
             </div>
-          </div>
+          ` : ""}
 
           <section class="space-y-4">
             <div class="flex items-center justify-between">
@@ -5480,9 +5598,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               ${!state.isDemoMode ? `<button id="btn-refresh-rooms" class="text-xs text-stone hover:text-sumi px-3 py-1.5 rounded-lg hover:bg-paper transition">↻ 重新整理</button>` : ""}
             </div>
 
-            ${state.lobbyLoading ? `
+            ${state.lobbyLoading && !hasJoinedRooms ? `
               <div class="bg-ivory border border-sand rounded-2xl p-8 text-center text-sm text-stone">正在驗證雲端房間狀態…</div>
-            ` : state.recentRooms.length === 0 ? `
+            ` : !hasJoinedRooms ? `
               <div class="bg-ivory border border-dashed border-sand rounded-2xl p-8 sm:p-10 text-center space-y-2">
                 <div class="text-2xl">🗺️</div>
                 <div class="font-serif font-bold text-base">尚無已儲存的行程房間</div>
@@ -5517,14 +5635,40 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             `}
           </section>
         </main>
+
+        ${hasJoinedRooms ? `
+          <button
+            id="btn-lobby-fab"
+            type="button"
+            aria-label="建立或加入旅行房間"
+            title="建立或加入旅行房間"
+            style="bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));"
+            class="fixed right-5 sm:right-8 z-30 w-14 h-14 rounded-full bg-akane text-white shadow-float flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+          >
+            <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        ` : ""}
       `;
 
       document.getElementById("btn-logout").onclick = handleSignOut;
-      document.getElementById("btn-open-create").onclick = openCreateRoomModal;
-      document.getElementById("join-room-form").onsubmit = (e) => {
-        e.preventDefault();
-        joinRoomByCode(document.getElementById("join-code-input").value);
-      };
+
+      const createBtn = document.getElementById("btn-open-create");
+      if (createBtn) createBtn.onclick = openCreateRoomModal;
+
+      const joinForm = document.getElementById("join-room-form");
+      if (joinForm) {
+        joinForm.onsubmit = (e) => {
+          e.preventDefault();
+          joinRoomByCode(document.getElementById("join-code-input").value);
+        };
+      }
+
+      const fabBtn = document.getElementById("btn-lobby-fab");
+      if (fabBtn) fabBtn.onclick = openLobbyAddRoomModal;
+
       const refBtn = document.getElementById("btn-refresh-rooms");
       if (refBtn) refBtn.onclick = loadRecentRooms;
 
@@ -6692,182 +6836,139 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // =========================================================================
     function renderMembersTab(container) {
       const r = state.room;
-      const owner = isOwner();
-      const ownerMode = owner;
+      const ownerMode = isOwner();
       const allDays = getAllRoomDays(r);
       const membersList = Object.values(r.members || {}).sort((a, b) => {
         if (a.uid === r.ownerUid) return -1;
         if (b.uid === r.ownerUid) return 1;
-        return (a.joinedAt || "").localeCompare(b.joinedAt || "");
+        return String(a.joinedAt || "").localeCompare(String(b.joinedAt || ""));
       });
-      const bannedList = (r.bannedUids || []).map(uid => r.bannedInfo?.[uid] || { uid, name: uid, email: "" });
-      const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomId}`;
-      const pureMobileUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomId}&mode=mobile`;
-      const isRestricted = r.restrictEditorDays === true;
-      const globalAllowedSet = new Set((r.editorAllowedDays || []).map(Number));
+      const bannedUids = Array.isArray(r.bannedUids) ? r.bannedUids : [];
+      const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}`;
 
       container.innerHTML = `
-        <div class="max-w-4xl mx-auto space-y-5 sm:space-y-6">
-          <!-- Invite & Share Box -->
-          <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div class="space-y-1 min-w-0">
-              <div class="text-xs font-mono text-indigo uppercase font-medium">INVITE COMPANIONS</div>
-              <h3 class="font-serif text-lg font-bold">邀請旅伴加入協作</h3>
-              <p class="text-xs text-stone leading-relaxed">
-                分享房間代碼 <strong class="font-mono text-sumi bg-paper px-2 py-0.5 rounded">${escapeHtml(state.roomId)}</strong> 或專屬連結，旅伴登入 Google 後將以「${ROLE_META[r.defaultRole || "viewer"].label}」身份加入。
-              </p>
+        <div class="max-w-4xl mx-auto space-y-5">
+          <!-- 邀請同行旅伴 -->
+          <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-5 shadow-editorial space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-serif text-base sm:text-lg font-bold">🎟️ 邀請同行旅伴</h3>
+                <p class="text-xs text-stone mt-0.5">分享邀請碼或專屬連結，旅伴登入 Google 帳號即可加入同步行程。</p>
+              </div>
+              <span class="font-mono text-sm font-bold px-3 py-1 rounded-xl bg-paper border border-sand">${escapeHtml(state.roomId)}</span>
             </div>
-            <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 shrink-0">
-              ${owner ? `
-                <select id="sel-default-role" class="px-3 py-2.5 rounded-xl border border-sand bg-washi text-xs font-medium">
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input readonly value="${escapeHtml(inviteUrl)}" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-washi text-xs font-mono text-stone" />
+              <button type="button" id="mem-copy-link" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition whitespace-nowrap">複製邀請連結</button>
+              ${canNativeShare() ? `<button type="button" id="mem-share-link" class="w-full sm:w-auto px-4 py-2 rounded-xl border border-indigo/35 text-indigo text-xs font-medium hover:bg-indigo/10 transition whitespace-nowrap">📤 分享</button>` : ""}
+            </div>
+          </div>
+
+          ${ownerMode ? `
+            <!-- 主控者專屬：全房權限與編輯日期政策 -->
+            <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-5 shadow-editorial space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-serif text-base font-bold">👑 主控者權限政策</h3>
+                  <p class="text-xs text-stone mt-0.5">設定新成員預設角色，以及共同編輯者可修改的天數範圍。</p>
+                </div>
+                <select id="mem-default-role" class="w-full sm:w-auto px-3 py-2 rounded-xl border border-sand bg-washi text-xs font-medium">
                   <option value="viewer" ${r.defaultRole !== "editor" ? "selected" : ""}>新成員預設：👁️ 僅限檢視</option>
                   <option value="editor" ${r.defaultRole === "editor" ? "selected" : ""}>新成員預設：✏️ 共同編輯</option>
                 </select>
-              ` : ""}
-              <button id="btn-copy-invite-link" class="px-4 py-2.5 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition whitespace-nowrap">
-                🔗 複製完整協作連結
-              </button>
-              <button id="btn-copy-pure-mobile-link" class="px-4 py-2.5 rounded-xl bg-matcha text-white text-xs font-medium hover:bg-matcha/90 transition whitespace-nowrap">
-                📲 複製純淨手機旅伴連結
-              </button>
-              ${canNativeShare() ? `
-                <button id="btn-share-invite-link" type="button" class="px-4 py-2.5 rounded-xl border border-indigo/40 bg-ivory text-indigo text-xs font-medium hover:bg-indigo/10 transition whitespace-nowrap">
-                  📤 分享邀請（系統分享）
-                </button>
-              ` : ""}
-            </div>
-          </div>
-
-          <!-- Date-Scoped Editing Policy Card（僅主控者） -->
-          ${ownerMode ? `
-          <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div class="text-xs font-mono text-akane-ink uppercase font-medium">DATE-SCOPED EDITING POLICY</div>
-                <h3 class="font-serif text-lg font-bold">📅 共同編輯者「日期編輯權限」控管</h3>
-                <p class="text-xs text-stone mt-0.5 leading-relaxed">
-                  限制共同編輯者可修改的天數。
-                </p>
               </div>
-              ${owner ? `
-                <div class="flex items-center gap-1.5 bg-paper p-1 rounded-xl border border-sand shrink-0 self-start sm:self-auto">
-                  <button id="btn-policy-all" class="px-3 py-1.5 rounded-lg text-xs font-medium transition ${!isRestricted ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone hover:text-sumi"}">
-                    全部日期可編
-                  </button>
-                  <button id="btn-policy-restrict" class="px-3 py-1.5 rounded-lg text-xs font-medium transition ${isRestricted ? "bg-akane text-white shadow-xs font-bold" : "text-stone hover:text-sumi"}">
-                    限定指定日期
-                  </button>
-                </div>
-              ` : `
-                <span class="text-xs px-3 py-1.5 rounded-xl bg-paper border border-sand text-stone shrink-0 self-start">
-                  ${isRestricted ? "已啟用指定日期限制" : "全部日期開放編輯"}
-                </span>
-              `}
-            </div>
 
-            ${isRestricted ? `
-              <div class="p-4 rounded-2xl bg-washi border border-sand space-y-3">
+              <div class="pt-3 border-t border-sand space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs font-bold text-sumi">預設開放給「共同編輯者」的日期（點擊切換）：</span>
-                  ${owner ? `
+                  <label class="inline-flex items-center gap-2 text-xs font-medium text-sumi cursor-pointer">
+                    <input type="checkbox" id="mem-restrict-days" ${r.restrictEditorDays ? "checked" : ""} class="rounded border-sand text-indigo" />
+                    <span>限制「共同編輯者」僅能編輯指定日期</span>
+                  </label>
+                  ${r.restrictEditorDays ? `
                     <div class="flex flex-wrap gap-1.5 text-xs">
-                      <button data-preset="all" class="btn-day-preset px-2.5 py-1 rounded-lg bg-ivory hover:bg-paper border border-sand">全選</button>
-                      <button data-preset="middle" class="btn-day-preset px-2.5 py-1 rounded-lg bg-ivory hover:bg-paper border border-sand">僅自由日（排除首尾）</button>
-                      <button data-preset="none" class="btn-day-preset px-2.5 py-1 rounded-lg bg-ivory hover:bg-paper border border-sand">全鎖定</button>
+                      <button type="button" data-preset="all" class="btn-day-preset px-2.5 py-1 rounded-lg border border-sand bg-washi hover:bg-paper">全選</button>
+                      <button type="button" data-preset="middle" class="btn-day-preset px-2.5 py-1 rounded-lg border border-sand bg-washi hover:bg-paper">僅中間自由日</button>
+                      <button type="button" data-preset="none" class="btn-day-preset px-2.5 py-1 rounded-lg border border-sand bg-washi hover:bg-paper text-akane-ink">全數鎖定</button>
                     </div>
                   ` : ""}
                 </div>
-                <div class="flex flex-wrap gap-2">
-                  ${allDays.map(d => {
-                    const allowed = globalAllowedSet.has(d);
-                    const di = getDayDateInfo(r.startDate, d);
-                    return `
-                      <button data-global-day="${d}" ${owner ? "" : "disabled"} class="btn-global-day px-3 py-2 rounded-xl border text-xs font-medium transition flex items-center gap-1.5 ${allowed ? "bg-matcha/15 text-matcha border-matcha/40 font-bold" : "bg-ivory text-stone border-sand opacity-75"} ${owner ? "hover:opacity-100 cursor-pointer" : "cursor-default"}">
-                        <span>${allowed ? "✓" : "🔒"}</span>
-                        <span>Day ${d} · ${di.short}</span>
-                      </button>
-                    `;
-                  }).join("")}
-                </div>
+                ${r.restrictEditorDays ? `
+                  <div class="flex flex-wrap gap-1.5">
+                    ${allDays.map(d => {
+                      const active = (r.editorAllowedDays || []).map(Number).includes(d);
+                      const di = getDayDateInfo(r.startDate, d);
+                      return `
+                        <button type="button" data-global-day="${d}" class="btn-global-day px-3 py-1.5 rounded-xl border text-xs font-medium transition ${active ? "bg-indigo text-white border-indigo" : "bg-washi text-stone border-sand hover:bg-paper"}">
+                          Day ${d} (${di.short})
+                        </button>
+                      `;
+                    }).join("")}
+                  </div>
+                ` : ""}
               </div>
-            ` : `
-              <div class="text-xs text-matcha bg-matcha/10 border border-matcha/25 px-3.5 py-2.5 rounded-xl">
-                ✓ 全部 ${allDays.length} 天開放編輯（可於下方針對個人微調）。
-              </div>
-            `}
-          </div>
+            </div>
           ` : ""}
 
-          <!-- Active Members List -->
-          <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial space-y-4">
-            <div class="flex items-center justify-between">
-              <h3 class="font-serif text-lg font-bold">
-                ${ownerMode ? `目前房間成員與個別權限 (${membersList.length} 人)` : `目前房間成員 (${membersList.length} 人)`}
-              </h3>
-            </div>
+          <!-- 成員列表（僅主控者可查看成員 Gmail） -->
+          <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-5 shadow-editorial space-y-3">
+            <h3 class="font-serif text-lg font-bold">
+              ${ownerMode ? `目前房間成員與個別權限 (${membersList.length} 人)` : `目前房間成員 (${membersList.length} 人)`}
+            </h3>
 
-            <div class="divide-y divide-sand">
+            <div class="space-y-2.5">
               ${membersList.map(m => {
                 const isRoomOwner = m.uid === r.ownerUid;
-                const roleKey = isRoomOwner ? "owner" : (m.role || "viewer");
-                const rm = ROLE_META[roleKey] || ROLE_META.viewer;
-                const effectiveDays = getAllowedDaysForMember(m.uid, r);
-                const customEnabled = m.customDaysEnabled === true;
-                const customSet = new Set((m.allowedDays || []).map(Number));
+                const mRole = isRoomOwner ? "owner" : (m.role || "viewer");
+                const rm = ROLE_META[mRole] || ROLE_META.viewer;
+                const isSelf = m.uid === state.user?.uid;
+                const memberAllowed = getAllowedDaysForMember(m.uid, r);
+                const memberEmail = ownerMode ? (state.memberEmails?.[m.uid] || m.email || "") : "";
 
                 return `
-                  <div class="py-4 first:pt-1 last:pb-1 space-y-3">
+                  <div class="p-3.5 rounded-2xl bg-washi/70 border border-sand space-y-3">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div class="flex items-center gap-3 min-w-0">
                         ${m.photoURL
                           ? `<img src="${escapeHtml(m.photoURL)}" class="w-10 h-10 rounded-full border border-sand shrink-0" alt="" />`
-                          : `<div class="w-10 h-10 rounded-full bg-indigo/15 text-indigo font-bold flex items-center justify-center shrink-0">${escapeHtml((m.name || "U")[0])}</div>`
+                          : `<div class="w-10 h-10 rounded-full bg-indigo/15 text-indigo font-bold flex items-center justify-center shrink-0">${escapeHtml((m.name || "旅")[0])}</div>`
                         }
-                        <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-2 flex-wrap">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="font-bold text-sm text-sumi truncate">${escapeHtml(m.name || "旅伴")}</span>
-                            ${m.uid === state.user.uid ? `<span class="text-xs px-1.5 py-0.5 rounded bg-paper border border-sand text-stone">你</span>` : ""}
-                            <span class="text-xs px-2.5 py-0.5 rounded-full border ${rm.badge}">${rm.icon} ${rm.label}</span>
+                            ${isSelf ? `<span class="text-xs px-1.5 py-0.5 rounded bg-paper border border-sand text-stone">你</span>` : ""}
+                            <span class="text-xs px-2 py-0.5 rounded-full border ${rm.badge}">${rm.icon} ${rm.label}</span>
                           </div>
-                          <div class="text-xs text-stone truncate">${escapeHtml(m.email || (m.uid === state.user.uid ? (state.user.email || "") : ""))}</div>
+                          ${ownerMode && memberEmail ? `<div class="text-xs font-mono text-stone truncate mt-0.5">${escapeHtml(memberEmail)}</div>` : ""}
                         </div>
                       </div>
 
-                      <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                        ${isRoomOwner ? "" : owner ? `
-                          <select data-member-uid="${escapeHtml(m.uid)}" class="sel-member-role px-3 py-2 rounded-xl border border-sand bg-washi text-xs font-medium">
-                            <option value="editor" ${roleKey === "editor" ? "selected" : ""}>✏️ 共同編輯</option>
-                            <option value="viewer" ${roleKey === "viewer" ? "selected" : ""}>👁️ 僅限檢視</option>
+                      ${ownerMode && !isRoomOwner ? `
+                        <div class="flex items-center gap-2 shrink-0">
+                          <select data-member-uid="${escapeHtml(m.uid)}" class="sel-member-role px-3 py-1.5 rounded-xl border border-sand bg-ivory text-xs font-medium">
+                            <option value="editor" ${mRole === "editor" ? "selected" : ""}>✏️ 共同編輯</option>
+                            <option value="viewer" ${mRole === "viewer" ? "selected" : ""}>👁️ 僅限檢視</option>
                           </select>
-                          <button data-kick-uid="${escapeHtml(m.uid)}" class="btn-kick-member px-3 py-2 rounded-xl border border-akane/30 bg-akane/5 hover:bg-akane text-akane-ink hover:text-white text-xs font-medium transition">
+                          <button type="button" data-kick-uid="${escapeHtml(m.uid)}" class="btn-kick-member px-3 py-1.5 rounded-xl border border-akane/35 bg-akane/5 hover:bg-akane/15 text-akane-ink text-xs font-medium transition">
                             移出
                           </button>
-                        ` : ""}
-                      </div>
+                        </div>
+                      ` : ""}
                     </div>
 
-                    ${ownerMode && !isRoomOwner && roleKey === "editor" ? `
-                      <div class="sm:ml-12 p-3 rounded-xl bg-washi/90 border border-sand/80 space-y-2.5 text-xs">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                          <div class="text-stone">
-                            可編輯日期：<strong class="text-sumi">${escapeHtml(formatAllowedDaysSummary(effectiveDays, r.startDate))}</strong>
-                            ${customEnabled ? `<span class="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-indigo/10 text-indigo font-medium">個別專屬設定</span>` : `<span class="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-paper text-stone">跟隨房間預設</span>`}
-                          </div>
-                          ${owner ? `
-                            <button data-toggle-custom="${escapeHtml(m.uid)}" data-next-custom="${!customEnabled}" class="btn-toggle-custom text-xs px-2.5 py-1.5 rounded-lg border border-sand bg-ivory hover:bg-paper text-indigo font-medium transition">
-                              ${customEnabled ? "改為跟隨房間預設" : "自訂此人專屬日期"}
-                            </button>
-                          ` : ""}
-                        </div>
-
-                        ${owner && customEnabled ? `
+                    ${ownerMode && mRole === "editor" ? `
+                      <div class="pt-2.5 border-t border-sand/70 space-y-2 text-xs">
+                        <label class="inline-flex items-center gap-2 text-stone cursor-pointer">
+                          <input type="checkbox" data-custom-uid="${escapeHtml(m.uid)}" ${m.customDaysEnabled ? "checked" : ""} class="chk-member-custom rounded border-sand text-indigo" />
+                          <span>為此成員單獨指定可編輯日期（目前：${escapeHtml(formatAllowedDaysSummary(memberAllowed, r.startDate))}）</span>
+                        </label>
+                        ${m.customDaysEnabled ? `
                           <div class="flex flex-wrap gap-1.5 pt-1">
                             ${allDays.map(d => {
-                              const ok = customSet.has(d);
+                              const active = (m.allowedDays || []).map(Number).includes(d);
                               const di = getDayDateInfo(r.startDate, d);
                               return `
-                                <button data-member-day-uid="${escapeHtml(m.uid)}" data-day="${d}" class="btn-member-day px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${ok ? "bg-indigo text-white border-indigo" : "bg-ivory text-stone border-sand"}">
-                                  ${ok ? "✓" : "🔒"} Day ${d} (${di.short})
+                                <button type="button" data-member-uid="${escapeHtml(m.uid)}" data-day="${d}" class="btn-member-day px-2.5 py-1 rounded-lg border text-xs transition ${active ? "bg-indigo text-white border-indigo font-medium" : "bg-ivory text-stone border-sand hover:bg-paper"}">
+                                  Day ${d} (${di.short})
                                 </button>
                               `;
                             }).join("")}
@@ -6881,63 +6982,62 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
           </div>
 
-          <!-- Banned List -->
-          ${owner && bannedList.length > 0 ? `
-            <div class="bg-ivory border border-akane/30 rounded-2xl p-4 sm:p-6 shadow-editorial space-y-3">
-              <h3 class="font-serif text-base font-bold text-akane-ink">🚫 已封鎖／移出名單 (${bannedList.length} 人)</h3>
-              <p class="text-xs text-stone">封鎖帳號無法重新加入；解除後需重新輸入邀請碼。</p>
-              <div class="divide-y divide-sand">
-                ${bannedList.map(b => `
-                  <div class="py-3 flex items-center justify-between gap-3 text-xs">
-                    <div class="min-w-0">
-                      <span class="font-bold text-sumi">${escapeHtml(b.name)}</span>
-                      <span class="text-stone ml-2 break-all">${escapeHtml(b.email || b.uid)}</span>
+          ${ownerMode && bannedUids.length > 0 ? `
+            <!-- 主控者專屬：已移出封鎖名單 -->
+            <div class="bg-ivory border border-akane/30 rounded-2xl p-4 sm:p-5 shadow-editorial space-y-3">
+              <h3 class="font-serif text-base font-bold text-akane-ink">🚫 封鎖名單 (${bannedUids.length} 人)</h3>
+              <div class="space-y-2">
+                ${bannedUids.map(bUid => {
+                  const info = r.bannedInfo?.[bUid] || { uid: bUid, name: "已移出成員", email: "" };
+                  const bEmail = ownerMode ? (state.memberEmails?.[bUid] || info.email || "") : "";
+                  return `
+                    <div class="p-3 rounded-xl bg-washi border border-sand flex items-center justify-between gap-3 text-xs">
+                      <div class="min-w-0">
+                        <div class="font-bold text-sumi truncate">${escapeHtml(info.name || bUid)}</div>
+                        ${bEmail ? `<div class="font-mono text-stone truncate">${escapeHtml(bEmail)}</div>` : ""}
+                      </div>
+                      <button type="button" data-unban-uid="${escapeHtml(bUid)}" class="btn-unban-member px-3 py-1.5 rounded-xl border border-sand bg-ivory hover:bg-paper font-medium text-sumi shrink-0">
+                        解除封鎖
+                      </button>
                     </div>
-                    <button data-unban-uid="${escapeHtml(b.uid)}" class="btn-unban px-3 py-1.5 rounded-xl border border-sand bg-washi hover:bg-paper font-medium shrink-0">
-                      解除封鎖
-                    </button>
-                  </div>
-                `).join("")}
+                  `;
+                }).join("")}
               </div>
             </div>
           ` : ""}
         </div>
       `;
 
-      document.getElementById("btn-copy-invite-link").onclick = () => copyToClipboard(inviteUrl, "已複製完整協作邀請連結！");
-      document.getElementById("btn-copy-pure-mobile-link").onclick = () => copyToClipboard(pureMobileUrl, "已複製純淨手機旅伴連結！");
-      const shareInviteLinkBtn = document.getElementById("btn-share-invite-link");
-      if (shareInviteLinkBtn) shareInviteLinkBtn.onclick = () => shareRoomInvite("collab");
+      document.getElementById("mem-copy-link").onclick = () => copyToClipboard(inviteUrl, `已複製邀請連結（代碼：${state.roomId}）`);
+      const memShareBtn = document.getElementById("mem-share-link");
+      if (memShareBtn) memShareBtn.onclick = () => shareRoomInvite("collab");
 
       if (ownerMode) {
-        const defSel = document.getElementById("sel-default-role");
+        const defSel = document.getElementById("mem-default-role");
         if (defSel) defSel.onchange = (e) => updateDefaultRole(e.target.value);
 
-        const polAll = document.getElementById("btn-policy-all");
-        const polRes = document.getElementById("btn-policy-restrict");
-        if (polAll) polAll.onclick = () => toggleGlobalDateRestriction(false);
-        if (polRes) polRes.onclick = () => toggleGlobalDateRestriction(true);
+        const restrictChk = document.getElementById("mem-restrict-days");
+        if (restrictChk) restrictChk.onchange = (e) => toggleGlobalDateRestriction(e.target.checked);
 
-        document.querySelectorAll(".btn-global-day").forEach(btn => {
-          if (!btn.disabled) btn.onclick = () => toggleGlobalAllowedDay(Number(btn.dataset.globalDay));
-        });
         document.querySelectorAll(".btn-day-preset").forEach(btn => {
           btn.onclick = () => setGlobalAllowedDaysPreset(btn.dataset.preset);
         });
-
+        document.querySelectorAll(".btn-global-day").forEach(btn => {
+          btn.onclick = () => toggleGlobalAllowedDay(Number(btn.dataset.globalDay));
+        });
         document.querySelectorAll(".sel-member-role").forEach(sel => {
           sel.onchange = (e) => changeMemberRole(sel.dataset.memberUid, e.target.value);
-        });
-        document.querySelectorAll(".btn-toggle-custom").forEach(btn => {
-          btn.onclick = () => toggleMemberCustomDaysMode(btn.dataset.toggleCustom, btn.dataset.nextCustom === "true");
-        });
-        document.querySelectorAll(".btn-member-day").forEach(btn => {
-          btn.onclick = () => toggleMemberSpecificDay(btn.dataset.memberDayUid, Number(btn.dataset.day));
         });
         document.querySelectorAll(".btn-kick-member").forEach(btn => {
           btn.onclick = () => kickMember(btn.dataset.kickUid);
         });
-        document.querySelectorAll(".btn-unban").forEach(btn => {
+        document.querySelectorAll(".chk-member-custom").forEach(chk => {
+          chk.onchange = (e) => toggleMemberCustomDaysMode(chk.dataset.customUid, e.target.checked);
+        });
+        document.querySelectorAll(".btn-member-day").forEach(btn => {
+          btn.onclick = () => toggleMemberSpecificDay(btn.dataset.memberUid, Number(btn.dataset.day));
+        });
+        document.querySelectorAll(".btn-unban-member").forEach(btn => {
           btn.onclick = () => unbanMember(btn.dataset.unbanUid);
         });
       }
