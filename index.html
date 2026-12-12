@@ -287,6 +287,7 @@
     import {
       getFirestore,
       initializeFirestore,
+      runTransaction,
       persistentLocalCache,
       persistentMultipleTabManager,
       doc,
@@ -311,13 +312,22 @@
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    // 啟用 IndexedDB 本機快取：看過的行程在離線時仍可由快取開啟（配合 sw.js 的 app shell 快取）。
-    // 若瀏覽器不支援（例如部分無痕模式）則退回預設的記憶體快取。
+    // Firestore 連線設定：
+    // - experimentalAutoDetectLongPolling：公司／學校網路、代理伺服器或部分瀏覽器擴充套件會擋掉 WebChannel 串流，
+    //   自動偵測後改用 long polling，避免「連不上卻沒有任何提示」造成部分電腦沒同步。
+    // - 只有「手機旅伴」模式啟用 IndexedDB 本機快取（離線可開）；電腦端維持記憶體快取，避免顯示過期的快取資料。
+    const bootParams = new URLSearchParams(window.location.search);
+    const bootAsMobileCompanion =
+      bootParams.get("mode")?.toLowerCase() === "mobile" ||
+      window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
+      window.navigator?.standalone === true;
     let db;
     try {
-      db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+      const fsSettings = { experimentalAutoDetectLongPolling: true };
+      if (bootAsMobileCompanion) fsSettings.localCache = persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+      db = initializeFirestore(app, fsSettings);
     } catch (err) {
-      console.warn("Firestore 離線快取未啟用，改用預設設定：", err);
+      console.warn("Firestore 進階設定未啟用，改用預設設定：", err);
       db = getFirestore(app);
     }
     const googleProvider = new GoogleAuthProvider();
@@ -954,6 +964,7 @@
       splitCount: null,
 
       // Mobile Guide State
+      syncStatus: "live", // 'live' 已與伺服器同步 | 'pending' 本機修改尚未送出 | 'cache' 尚未連上伺服器（顯示的可能是舊資料）
       mobileDay: 1,
       mobileSubView: "itinerary", // 'itinerary' | 'tickets' | 'converter'
       convCurrency: null,
@@ -1956,10 +1967,16 @@
       }
 
       const roomRef = doc(db, "rooms", roomId);
+      state.syncStatus = "cache";
       state.unsubRoom = onSnapshot(
         roomRef,
+        { includeMetadataChanges: true },
         (snap) => {
+          // 來自本機快取的結果可能是舊的：不能據此判斷「房間被刪除／被移出」，要等伺服器回應
+          const fromCache = snap.metadata.fromCache;
+          state.syncStatus = fromCache ? "cache" : (snap.metadata.hasPendingWrites ? "pending" : "live");
           if (!snap.exists()) {
+            if (fromCache) { if (state.room) render(); return; }
             showToast("此行程房間已被主控者刪除", "warn");
             removeCachedRoom(state.user.uid, roomId);
             leaveWorkspace();
@@ -1969,6 +1986,7 @@
 
           const isBanned = Array.isArray(data.bannedUids) && data.bannedUids.includes(state.user.uid);
           const isStillMember = data.ownerUid === state.user.uid || Boolean(data.members?.[state.user.uid]);
+          if ((isBanned || !isStillMember) && fromCache) return;
           if (isBanned || !isStillMember) {
             showToast("您已被主控者移出此行程房間，連線已中斷", "error");
             removeCachedRoom(state.user.uid, roomId);
@@ -2066,15 +2084,37 @@
         if (state.roomId) { state.demoRoomsMap[state.roomId] = state.room; saveDemoRooms(); }
         if (successMsg) showToast(successMsg, "success");
         render();
-        return;
+        return true;
       }
 
+      // 行程以「整份陣列」覆寫，若本機畫面不是最新版，直接寫入會把別人的修改蓋掉。
+      // 因此用交易先讀伺服器上的版本，與本機編輯時的版本（updatedAt）不同就拒絕寫入。
+      // 交易需要連上伺服器；離線時會失敗並提示，而不是默默排隊、之後再覆蓋別人的資料。
+      const baseVersion = state.room?.updatedAt ?? null;
+      const roomRef = doc(db, "rooms", state.roomId);
+      state.lastWriteErrorCode = null;
       try {
-        await updateDoc(doc(db, "rooms", state.roomId), sanitized);
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(roomRef);
+          if (!snap.exists()) throw Object.assign(new Error("房間不存在"), { code: "not-found" });
+          if ((snap.data().updatedAt ?? null) !== baseVersion) throw Object.assign(new Error("版本衝突"), { code: "stale-base" });
+          tx.update(roomRef, sanitized);
+        });
+        // 伺服器回傳最新快照前先記住新版本，避免連續快速編輯被誤判為版本衝突
+        if (state.room) state.room = { ...state.room, updatedAt: sanitized.updatedAt };
         if (successMsg) showToast(successMsg, "success");
+        return true;
       } catch (err) {
         console.error("Update room error:", err);
-        showToast(`儲存失敗：${err.code === "permission-denied" ? "您的目前角色或日期沒有修改權限" : err.message}`, "error");
+        state.lastWriteErrorCode = err.code || "unknown";
+        if (err.code === "stale-base") {
+          showToast("此行程剛被其他裝置更新，您的修改未送出，以免蓋掉對方的內容。請確認畫面是最新版後再操作一次。", "warn");
+        } else if (err.code === "unavailable" || err.code === "failed-precondition" || /offline/i.test(err.message || "")) {
+          showToast("目前連不上伺服器，修改未儲存。請確認網路後再試。", "error");
+        } else {
+          showToast(`儲存失敗：${err.code === "permission-denied" ? "您的目前角色或日期沒有修改權限" : err.message}`, "error");
+        }
+        return false;
       }
     }
 
@@ -3673,7 +3713,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         if (next) state.lastStampedId = itemId;
         return { ...it, checked: next };
       });
-      await safeUpdateRoom({ items });
+      const saved = await safeUpdateRoom({ items });
+      if (saved === false && state.lastWriteErrorCode === "unavailable") {
+        // 手機離線時仍可蓋「本機個人打卡」，不影響房間資料
+        const next = toggleLocalChecked(state.roomId, itemId);
+        if (next) state.lastStampedId = itemId;
+        showToast(next ? "離線中：已蓋上本機個人打卡，連線後可再同步" : "已取消本機個人打卡", "info");
+        render();
+      }
     }
 
     async function toggleRawDocVerified(docId) {
@@ -4980,7 +5027,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   </button>
                   ${canNativeShare() ? `<button id="btn-share-invite" type="button" class="text-xs font-medium px-2 py-0.5 rounded-md bg-indigo text-white hover:bg-indigo/90 transition shrink-0" aria-label="分享房間邀請">📤 分享</button>` : ""}
                   <span class="hidden sm:inline-flex text-xs px-2 py-0.5 rounded-full border ${rm.badge} shrink-0">${rm.icon} ${rm.label}</span>
-                  ${!state.isDemoMode ? `<span class="inline-flex items-center gap-1 text-xs text-matcha font-medium shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-matcha animate-pulse"></span><span class="hidden lg:inline">即時同步</span></span>` : ""}
+                  ${renderSyncPill()}
                 </div>
                 <div class="text-xs text-stone mt-0.5 flex items-center gap-1.5 sm:gap-2 truncate">
                   <span class="truncate">${escapeHtml(getTripDateRangeText(r.startDate, maxDays))}</span>
@@ -5643,6 +5690,20 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // =========================================================================
     // TAB 2: MOBILE COMPANION (Single-Pane on Phone/Tablet, Dual-Pane on Desktop!)
     // =========================================================================
+    // 同步狀態：不再一律顯示「即時同步」，連不上伺服器時明確告知
+    function renderSyncPill() {
+      if (state.isDemoMode) return "";
+      const st = state.syncStatus;
+      if (st === "cache") return `<span class="inline-flex items-center gap-1 text-xs font-bold text-amber-ink shrink-0" role="status"><span class="w-1.5 h-1.5 rounded-full bg-amber"></span><span>尚未連上伺服器</span></span>`;
+      if (st === "pending") return `<span class="inline-flex items-center gap-1 text-xs font-medium text-stone shrink-0" role="status"><span class="w-1.5 h-1.5 rounded-full bg-stone animate-pulse"></span><span>同步中…</span></span>`;
+      return `<span class="inline-flex items-center gap-1 text-xs text-matcha font-medium shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-matcha"></span><span class="hidden lg:inline">已同步</span></span>`;
+    }
+
+    function renderSyncBanner() {
+      if (state.isDemoMode || state.syncStatus !== "cache") return "";
+      return `<div class="max-w-xl mx-auto mb-3 px-4 py-3 rounded-xl border border-amber/40 bg-amber/15 text-sm text-amber-ink font-medium" role="status">⚠️ 尚未連上伺服器，目前顯示的可能不是最新行程。請確認網路連線；若在公司或學校網路，可改用手機行動網路試試。</div>`;
+    }
+
     function renderMobileCompanionTab(container, isPureMode = false) {
       const r = state.room;
       const items = (r.items || []).slice();
@@ -5893,6 +5954,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </div>
         `;
       }
+      container.insertAdjacentHTML("afterbegin", renderSyncBanner());
 
       if (state.lastStampedId) {
         setTimeout(() => { state.lastStampedId = null; }, 500);
