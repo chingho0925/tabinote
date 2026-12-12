@@ -1104,6 +1104,12 @@
       return r === "owner" || r === "editor";
     }
 
+    // 主控校對後台：主控者與共同編輯者可進入，僅限檢視者完全隱藏
+    function canAccessOwnerConsole() {
+      const r = getMyRole();
+      return r === "owner" || r === "editor";
+    }
+
     function canEditDay(dayNum) {
       const r = getMyRole();
       if (r === "owner") return true;
@@ -5538,6 +5544,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const base = getRoomBaseCurrency(r);
       const rate = getRoomRate(r);
       const myAllowedDays = getMyAllowedDays();
+      const ownerMode = isOwner();
+      const canSeeOwnerConsole = canAccessOwnerConsole();
+      const memberCount = Object.keys(r.members || {}).length;
+
+      // 若成員原本停留在校對後台，被即時降為一般成員（或單機切換視角為 viewer）時自動退回儀表板
+      if (state.activeTab === "owner" && !canSeeOwnerConsole) {
+        state.activeTab = "dashboard";
+      }
 
       // PURE MOBILE COMPANION VIEW (?mode=mobile or standalone home-screen app)
       if (state.isPureMobileMode) {
@@ -5682,8 +5696,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="flex gap-1">
               ${renderTabBtn("dashboard", "📊 行程儀表板")}
               ${renderTabBtn("mobile", "📱 手機旅伴模式")}
-              ${renderTabBtn("members", `👥 成員與權限 (${Object.keys(r.members || {}).length})`)}
-              ${renderTabBtn("owner", `🛡️ 主控校對後台${unverifiedCount > 0 ? ` (${unverifiedCount})` : ""}`)}
+              ${renderTabBtn("members", ownerMode ? `👥 成員與權限 (${memberCount})` : `👥 成員 (${memberCount})`)}
+              ${canSeeOwnerConsole ? renderTabBtn("owner", `🛡️ 主控校對後台${unverifiedCount > 0 ? ` (${unverifiedCount})` : ""}`) : ""}
             </div>
           </div>
         </header>
@@ -5727,11 +5741,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
         <!-- Mobile Fixed Bottom Navigation Bar (< 768px) -->
         <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-ivory/95 backdrop-blur-xs border-t border-sand pb-safe shadow-float" aria-label="主要功能導覽">
-          <div class="grid grid-cols-4 h-16">
+          <div class="grid ${canSeeOwnerConsole ? "grid-cols-4" : "grid-cols-3"} h-16">
             ${renderMobileBottomNavBtn("dashboard", "📊", "行程", 0)}
             ${renderMobileBottomNavBtn("mobile", "📱", "旅伴", 0)}
-            ${renderMobileBottomNavBtn("members", "👥", "成員", Object.keys(r.members || {}).length)}
-            ${renderMobileBottomNavBtn("owner", "🛡️", "後台", unverifiedCount)}
+            ${renderMobileBottomNavBtn("members", "👥", ownerMode ? "成員權限" : "成員", memberCount)}
+            ${canSeeOwnerConsole ? renderMobileBottomNavBtn("owner", "🛡️", "後台", unverifiedCount) : ""}
           </div>
         </nav>
       `;
@@ -5849,7 +5863,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         if (state.activeTab === "dashboard") renderDashboardTab(container);
         else if (state.activeTab === "mobile") renderMobileCompanionTab(container, false);
         else if (state.activeTab === "members") renderMembersTab(container);
-        else if (state.activeTab === "owner") renderOwnerConsoleTab(container);
+        else if (state.activeTab === "owner" && canSeeOwnerConsole) renderOwnerConsoleTab(container);
+        else {
+          // 無權限（或未知分頁）時強制落回儀表板
+          state.activeTab = "dashboard";
+          container.className = "space-y-4 sm:space-y-5";
+          renderDashboardTab(container);
+        }
       });
     }
 
@@ -6673,6 +6693,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     function renderMembersTab(container) {
       const r = state.room;
       const owner = isOwner();
+      const ownerMode = owner;
       const allDays = getAllRoomDays(r);
       const membersList = Object.values(r.members || {}).sort((a, b) => {
         if (a.uid === r.ownerUid) return -1;
@@ -6717,7 +6738,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
           </div>
 
-          <!-- Date-Scoped Editing Policy Card -->
+          <!-- Date-Scoped Editing Policy Card（僅主控者） -->
+          ${ownerMode ? `
           <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -6774,12 +6796,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </div>
             `}
           </div>
+          ` : ""}
 
           <!-- Active Members List -->
           <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial space-y-4">
             <div class="flex items-center justify-between">
-              <h3 class="font-serif text-lg font-bold">目前房間成員與個別權限 (${membersList.length} 人)</h3>
-              ${!owner ? `<span class="text-xs text-stone">🔒 僅主控者可變更權限</span>` : ""}
+              <h3 class="font-serif text-lg font-bold">
+                ${ownerMode ? `目前房間成員與個別權限 (${membersList.length} 人)` : `目前房間成員 (${membersList.length} 人)`}
+              </h3>
             </div>
 
             <div class="divide-y divide-sand">
@@ -6822,7 +6846,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                       </div>
                     </div>
 
-                    ${!isRoomOwner && roleKey === "editor" ? `
+                    ${ownerMode && !isRoomOwner && roleKey === "editor" ? `
                       <div class="sm:ml-12 p-3 rounded-xl bg-washi/90 border border-sand/80 space-y-2.5 text-xs">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <div class="text-stone">
@@ -6885,42 +6909,49 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const shareInviteLinkBtn = document.getElementById("btn-share-invite-link");
       if (shareInviteLinkBtn) shareInviteLinkBtn.onclick = () => shareRoomInvite("collab");
 
-      const defSel = document.getElementById("sel-default-role");
-      if (defSel) defSel.onchange = (e) => updateDefaultRole(e.target.value);
+      if (ownerMode) {
+        const defSel = document.getElementById("sel-default-role");
+        if (defSel) defSel.onchange = (e) => updateDefaultRole(e.target.value);
 
-      const polAll = document.getElementById("btn-policy-all");
-      const polRes = document.getElementById("btn-policy-restrict");
-      if (polAll) polAll.onclick = () => toggleGlobalDateRestriction(false);
-      if (polRes) polRes.onclick = () => toggleGlobalDateRestriction(true);
+        const polAll = document.getElementById("btn-policy-all");
+        const polRes = document.getElementById("btn-policy-restrict");
+        if (polAll) polAll.onclick = () => toggleGlobalDateRestriction(false);
+        if (polRes) polRes.onclick = () => toggleGlobalDateRestriction(true);
 
-      document.querySelectorAll(".btn-global-day").forEach(btn => {
-        if (!btn.disabled) btn.onclick = () => toggleGlobalAllowedDay(Number(btn.dataset.globalDay));
-      });
-      document.querySelectorAll(".btn-day-preset").forEach(btn => {
-        btn.onclick = () => setGlobalAllowedDaysPreset(btn.dataset.preset);
-      });
+        document.querySelectorAll(".btn-global-day").forEach(btn => {
+          if (!btn.disabled) btn.onclick = () => toggleGlobalAllowedDay(Number(btn.dataset.globalDay));
+        });
+        document.querySelectorAll(".btn-day-preset").forEach(btn => {
+          btn.onclick = () => setGlobalAllowedDaysPreset(btn.dataset.preset);
+        });
 
-      document.querySelectorAll(".sel-member-role").forEach(sel => {
-        sel.onchange = (e) => changeMemberRole(sel.dataset.memberUid, e.target.value);
-      });
-      document.querySelectorAll(".btn-toggle-custom").forEach(btn => {
-        btn.onclick = () => toggleMemberCustomDaysMode(btn.dataset.toggleCustom, btn.dataset.nextCustom === "true");
-      });
-      document.querySelectorAll(".btn-member-day").forEach(btn => {
-        btn.onclick = () => toggleMemberSpecificDay(btn.dataset.memberDayUid, Number(btn.dataset.day));
-      });
-      document.querySelectorAll(".btn-kick-member").forEach(btn => {
-        btn.onclick = () => kickMember(btn.dataset.kickUid);
-      });
-      document.querySelectorAll(".btn-unban").forEach(btn => {
-        btn.onclick = () => unbanMember(btn.dataset.unbanUid);
-      });
+        document.querySelectorAll(".sel-member-role").forEach(sel => {
+          sel.onchange = (e) => changeMemberRole(sel.dataset.memberUid, e.target.value);
+        });
+        document.querySelectorAll(".btn-toggle-custom").forEach(btn => {
+          btn.onclick = () => toggleMemberCustomDaysMode(btn.dataset.toggleCustom, btn.dataset.nextCustom === "true");
+        });
+        document.querySelectorAll(".btn-member-day").forEach(btn => {
+          btn.onclick = () => toggleMemberSpecificDay(btn.dataset.memberDayUid, Number(btn.dataset.day));
+        });
+        document.querySelectorAll(".btn-kick-member").forEach(btn => {
+          btn.onclick = () => kickMember(btn.dataset.kickUid);
+        });
+        document.querySelectorAll(".btn-unban").forEach(btn => {
+          btn.onclick = () => unbanMember(btn.dataset.unbanUid);
+        });
+      }
     }
 
     // =========================================================================
     // TAB 4: OWNER CONSOLE (Proofreading, Multi-Currency Audit & PDF Export)
     // =========================================================================
     function renderOwnerConsoleTab(container) {
+      if (!canAccessOwnerConsole()) {
+        state.activeTab = "dashboard";
+        renderDashboardTab(container);
+        return;
+      }
       const r = state.room;
       const docs = r.rawDocs || [];
       const owner = isOwner();
