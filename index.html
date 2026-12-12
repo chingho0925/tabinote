@@ -554,8 +554,7 @@
             </div>
             <div class="p-4 sm:p-5 border-b border-sand bg-washi/80 flex items-center justify-between gap-2 shrink-0">
               <div class="min-w-0">
-                <div class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">Currency Preferences</div>
-                <h3 class="font-serif text-base font-bold text-sumi truncate">💱 常用幣別管理（預設：台幣 / 日圓 / 韓元）</h3>
+                <h3 class="font-serif text-base font-bold text-sumi truncate">💱 常用幣別管理</h3>
               </div>
               <button aria-label="關閉" type="button" id="fav-cur-close" class="p-2 rounded-lg hover:bg-paper text-stone shrink-0">✕</button>
             </div>
@@ -610,7 +609,7 @@
 
               <!-- 3. 自訂其他世界幣別 -->
               <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2.5">
-                <div class="text-xs font-bold text-sumi">＋ 自訂其他國家幣別（如：PHP 披索、NZD 紐幣）</div>
+                <div class="text-xs font-bold text-sumi">＋ 自訂幣別</div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <input id="custom-cur-code" maxlength="3" placeholder="代碼 如 PHP" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs font-mono uppercase" />
                   <input id="custom-cur-name" placeholder="名稱 如 披索" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs" />
@@ -2789,14 +2788,13 @@
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
-            <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">Create Travel Room</span>
             <h3 class="font-serif text-lg font-bold">建立全新旅行行程房間</h3>
           </div>
           <button aria-label="關閉" id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <form id="create-room-form" class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
           <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2">
-            <div class="text-xs font-bold text-sumi">快速選擇行程範本（自動帶入幣別與線上匯率）</div>
+            <div class="text-xs font-bold text-sumi">選擇行程範本</div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="tokyo" checked class="peer sr-only" />
@@ -2984,7 +2982,7 @@
               <input name="subtitle" ${dis} value="${escapeHtml(r.subtitle || "")}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm disabled:opacity-65 focus:outline-none focus:border-indigo" />
             </div>
             <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">出發日期（自動重算每日星期）</label>
+              <label class="block text-xs font-medium text-stone mb-1">出發日期</label>
               <input name="startDate" type="date" ${dis} required value="${escapeHtml(r.startDate || "2026-04-10")}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono disabled:opacity-65" />
             </div>
             <div class="min-w-0">
@@ -2998,7 +2996,7 @@
               </select>
             </div>
             <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">本位幣（預算基準）</label>
+              <label class="block text-xs font-medium text-stone mb-1">結算幣別</label>
               <select id="rs-base" name="baseCurrency" ${dis} class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm disabled:opacity-65">
                 ${currencyOptionsHtml(base)}
               </select>
@@ -3020,7 +3018,7 @@
             </div>
 
             <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">總預算（以本位幣計算）</label>
+              <label class="block text-xs font-medium text-stone mb-1">總預算</label>
               <input name="budgetBase" type="number" min="1000" step="1000" ${dis} required value="${Number(r.budgetBase ?? r.budgetTwd ?? 45000)}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono disabled:opacity-65" />
             </div>
             <div class="min-w-0">
@@ -3245,7 +3243,7 @@
           <!-- Independent Cost + Favorite Currency Selector with Live Conversion Preview -->
           <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <label class="text-xs font-medium text-sumi">預估花費與獨立幣別（可單獨指定台幣／外幣）</label>
+              <label class="text-xs font-medium text-sumi">預估花費</label>
               <div id="item-quick-cur-wrap" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
             </div>
             <div class="flex flex-col sm:flex-row gap-2">
@@ -3263,7 +3261,7 @@
               <input name="bookingRef" value="${escapeHtml(data.bookingRef || "")}" placeholder="例如：REF-202604" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
             </div>
             <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">地點 / 地址（Google 地圖導航）</label>
+              <label class="block text-xs font-medium text-stone mb-1">地點或地址</label>
               <input name="location" value="${escapeHtml(data.location || "")}" placeholder="輸入景點名稱或地址" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
             </div>
           </div>
@@ -3436,7 +3434,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
             <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">規則式多幣別解析</span>
-            <h3 class="font-serif text-lg font-bold">📋 格式化匯入筆記（規則式解析，非 AI）</h3>
+            <h3 class="font-serif text-lg font-bold">📋 匯入行程</h3>
           </div>
           <button aria-label="關閉" id="imp-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
@@ -3458,7 +3456,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <button id="imp-sample" type="button" class="px-3 py-2 rounded-xl bg-paper hover:bg-sand/70 text-xs font-medium transition whitespace-nowrap">填入多幣別範例</button>
             </div>
           </div>
-          <textarea id="imp-text" rows="7" placeholder="貼上標準格式（Day 1 09:45-12:25 | 航班名稱 | 交通 | TWD 3740 | 已確認 | 地點 | 備註）或一般 LINE 筆記，系統將自動辨識每筆幣別並支援匯入前單獨修改..." class="w-full min-w-0 p-3.5 sm:p-4 rounded-xl border border-sand bg-washi/50 text-sm leading-relaxed focus:outline-none focus:border-indigo"></textarea>
+          <textarea id="imp-text" rows="7" placeholder="貼上行程筆記，或點「填入多幣別範例」" class="w-full min-w-0 p-3.5 sm:p-4 rounded-xl border border-sand bg-washi/50 text-sm leading-relaxed focus:outline-none focus:border-indigo"></textarea>
           <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
             <button id="imp-cancel" class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-sand text-sm font-medium hover:bg-paper">取消</button>
             <button id="imp-run" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-akane text-white text-sm font-medium hover:bg-akane/90">解析並編輯預覽 →</button>
@@ -3538,7 +3536,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 </button>
               </div>
               <div class="text-xs text-stone">
-                💡 您可直接在下方每一筆行程單獨更改<strong>預估花費幣別</strong>、<strong>金額</strong>或<strong>排程天數</strong>後再確認匯入：
+                確認前可調整各筆天數與花費：
               </div>
 
               <div class="space-y-2.5 max-h-[50dvh] sm:max-h-72 overflow-y-auto pr-1">
@@ -4832,15 +4830,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
-            <span class="text-xs font-mono uppercase tracking-wider text-matcha font-medium">Pure Mobile Companion · 手機專屬精簡版</span>
             <h3 class="font-serif text-lg font-bold">📲 純淨手機旅伴（無電腦管理功能）</h3>
           </div>
           <button aria-label="關閉" id="pm-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <div class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto text-sm">
           <div class="p-4 rounded-2xl bg-matcha/10 border border-matcha/25 text-xs text-sumi space-y-1.5 leading-relaxed">
-            <div class="font-bold text-matcha text-sm">✨ 專為旅途中單手操作設計的精簡模式</div>
-            <p>隱藏行程編輯、預算總表、成員權限與主控校對後台，僅保留<strong>「隨身行程與『済』打卡」</strong>、<strong>「電子票券與憑證夾」</strong>與<strong>「即時多國匯率換算」</strong>三大旅途必備工具！</p>
+            <p>精簡介面，只保留行程打卡、票券夾與匯率換算。</p>
           </div>
 
           <div class="p-4 rounded-2xl bg-ivory border border-sand space-y-2.5">
@@ -4855,9 +4851,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 📱 立即切換至純淨手機旅伴介面
               </button>
             </div>
-            <p class="text-xs text-stone leading-relaxed">
-              💡 <strong>加入手機桌面捷徑：</strong>用手機瀏覽器開啟上方連結後，iPhone Safari 點選底部「分享 → 加入主畫面」；Android Chrome 點選右上角「⋮ → 加到主畫面」，即可變成獨立全螢幕手機旅伴 App！
-            </p>
+            <details class="pt-1 text-xs text-stone">
+              <summary class="cursor-pointer font-medium text-sumi select-none">查看手機「加入主畫面」步驟</summary>
+              <div class="mt-2 space-y-1 pl-2 leading-relaxed">
+                <p>用手機瀏覽器開啟上方連結後：</p>
+                <p>• iPhone Safari：點選底部「分享 → 加入主畫面」</p>
+                <p>• Android Chrome：點選右上角「⋮ → 加到主畫面」</p>
+              </div>
+            </details>
           </div>
 
           <div class="p-4 rounded-2xl bg-ivory border border-sand space-y-2.5">
@@ -4922,7 +4923,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               旅行手帳<br/><span class="text-indigo">全球多人協作行程規劃</span>
             </h1>
             <p class="mt-3 text-xs sm:text-sm text-stone leading-relaxed">
-              支援多國幣別獨立計價與即時線上匯率、分日權限控管、格式化匯入筆記、主控校對後台與一鍵匯出 PDF 手帳。
+              多人即時協作行程、多幣別預算與隨身手機旅伴。
             </p>
 
             ${state.pendingInviteCode ? `
@@ -4952,7 +4953,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </button>
 
               <button id="btn-demo-mode" class="w-full py-3 px-4 rounded-2xl border border-sand bg-washi hover:bg-paper active:scale-[0.99] text-stone hover:text-sumi text-xs font-medium transition cursor-pointer">
-                🧪 單機預覽體驗模式（免登入立即試玩多幣別與角色權限）
+                🧪 訪客模式
               </button>
             </div>
 
@@ -4996,7 +4997,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
                 <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">建立全新旅行房間</h2>
                 <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
-                  可選擇東京（日圓）、首爾（韓元）、曼谷（泰銖）或全球自訂行程，自動查詢即時線上匯率並產生 6 碼邀請碼。
+                  內建多國範本，自動帶入即時匯率與邀請碼。
                 </p>
               </div>
               <div class="mt-5 sm:mt-6 flex flex-wrap gap-2.5">
@@ -5011,7 +5012,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
                 <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">輸入邀請碼加入行程</h2>
                 <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
-                  輸入主控者分享的房間邀請碼，即可進入共同編輯或檢視模式即時同步。
+                  輸入邀請碼即可加入即時同步行程。
                 </p>
               </div>
               <form id="join-room-form" class="mt-5 sm:mt-6 flex flex-col sm:flex-row gap-2">
@@ -5256,7 +5257,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="p-3.5 rounded-2xl ${myAllowedDays.length > 0 ? "bg-indigo/10 border-indigo/25 text-indigo" : "bg-akane/10 border-akane/30 text-akane-ink"} border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 ${myAllowedDays.length > 0
-                  ? `📅 <strong>共同編輯權限範圍：</strong>您目前可新增或修改 <strong>${escapeHtml(formatAllowedDaysSummary(myAllowedDays, r.startDate))}</strong> 的行程；其餘日期已由主控者鎖定保護。`
+                  ? `📅 <strong>可編輯日期：</strong><strong>${escapeHtml(formatAllowedDaysSummary(myAllowedDays, r.startDate))}</strong>（其餘日期鎖定）`
                   : `🔒 <strong>編輯日期已全數鎖定：</strong>主控者目前尚未開放任何日期給共同編輯者修改，您仍可檢視全部行程與使用手機旅伴打卡。`
                 }
               </div>
@@ -5533,7 +5534,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <!-- Time Conflict Banner -->
         ${conflicts.length > 0 ? `
           <div class="p-4 rounded-2xl bg-akane/10 border border-akane/35 space-y-2.5">
-            <div class="text-xs font-bold text-akane-ink">⚠️ 時段衝突偵測提醒（點擊「自動順延後項」一鍵解決重疊）</div>
+            <div class="text-xs font-bold text-akane-ink">⚠️ 偵測到時段重疊</div>
             ${conflicts.map((c, idx) => `
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-ivory/80 p-3 rounded-xl border border-akane/20 text-xs">
                 <div class="break-words">
@@ -6242,7 +6243,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <div class="text-xs font-mono text-akane-ink uppercase font-medium">DATE-SCOPED EDITING POLICY</div>
                 <h3 class="font-serif text-lg font-bold">📅 共同編輯者「日期編輯權限」控管</h3>
                 <p class="text-xs text-stone mt-0.5 leading-relaxed">
-                  主控者可限定「共同編輯」旅伴僅能新增或修改特定幾天（例如鎖定首尾日航班，僅開放中間自由活動日給旅伴規劃）。
+                  限制共同編輯者可修改的天數。
                 </p>
               </div>
               ${owner ? `
@@ -6288,7 +6289,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </div>
             ` : `
               <div class="text-xs text-matcha bg-matcha/10 border border-matcha/25 px-3.5 py-2.5 rounded-xl">
-                ✓ 目前房間預設為「全部 ${allDays.length} 天皆開放給共同編輯者修改」（主控者仍可於下方為單一成員設定專屬日期）。
+                ✓ 全部 ${allDays.length} 天開放編輯（可於下方針對個人微調）。
               </div>
             `}
           </div>
@@ -6379,7 +6380,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           ${owner && bannedList.length > 0 ? `
             <div class="bg-ivory border border-akane/30 rounded-2xl p-4 sm:p-6 shadow-editorial space-y-3">
               <h3 class="font-serif text-base font-bold text-akane-ink">🚫 已封鎖／移出名單 (${bannedList.length} 人)</h3>
-              <p class="text-xs text-stone">名單內的帳號無法再次加入此房間，點擊「解除封鎖」可允許其重新輸入邀請碼加入。</p>
+              <p class="text-xs text-stone">封鎖帳號無法重新加入；解除後需重新輸入邀請碼。</p>
               <div class="divide-y divide-sand">
                 ${bannedList.map(b => `
                   <div class="py-3 flex items-center justify-between gap-3 text-xs">
@@ -6448,8 +6449,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         container.innerHTML = `
           <div class="max-w-xl mx-auto bg-ivory border border-dashed border-sand rounded-2xl p-8 sm:p-10 text-center space-y-3">
             <div class="text-2xl">📂</div>
-            <h3 class="font-serif text-lg font-bold">尚無 AI 匯入的原始文件紀錄</h3>
-            <p class="text-xs text-stone">當成員使用「✨ 格式化匯入」貼上筆記或預訂確認信後，原文將自動保存於此供主控者比對校對。</p>
+            <h3 class="font-serif text-lg font-bold">尚無匯入的原始文件紀錄</h3>
+            <p class="text-xs text-stone">當成員使用「📋 匯入行程」貼上筆記或預訂確認信後，原文將自動保存於此供主控者比對校對。</p>
             <div class="pt-2">
               <button id="btn-empty-pdf" class="px-4 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition">📄 匯出目前行程 PDF 手帳</button>
             </div>
@@ -6466,7 +6467,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <div class="space-y-4">
           <div class="bg-ivory border border-sand rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="text-xs text-stone">
-              🛡️ 主控校對後台可比對 AI 匯入的原始文字與多幣別解析結果，並一鍵匯出完整 A4 旅遊手帳 PDF。
+              比對匯入原文與解析結果，確認無誤後標記已校對。
             </div>
             <button id="btn-console-pdf" class="px-4 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition shrink-0 self-start sm:self-auto">
               📄 匯出完整行程 PDF 手帳
