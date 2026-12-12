@@ -270,6 +270,25 @@
   /* L2：關閉鈕觸控目標至少 44px */
   button[aria-label="關閉"] { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 </style>
+<style>
+  /* 美編：排版、進場動畫（僅換頁時播放）、骨架、票券卡片、時間軸進度 */
+  body { line-height: 1.65; }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  .font-mono { font-variant-numeric: tabular-nums; }
+  /* 資料更新（即時同步）時不重播淡入，避免畫面閃爍；換頁／換分頁／換日才播放 */
+  #app:not(.anim-on) .animate-fade-up { opacity: 1; animation: none; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .skeleton {
+    background: linear-gradient(90deg, var(--paper) 25%, var(--sand) 50%, var(--paper) 75%);
+    background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 0.5rem;
+  }
+  .room-ticket { position: relative; transition: transform 0.15s ease, box-shadow 0.2s ease; }
+  .room-ticket::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--band, var(--stone)); }
+  .room-ticket:active { transform: scale(0.99); }
+  .tl-rail::before { transition: background-color 0.4s ease; }
+  .tl-row.is-done .tl-rail::before { background: var(--akane); opacity: 0.55; }
+  .tl-dot { transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease; }
+</style>
 </head>
 <body class="washi-bg min-h-screen text-sumi selection:bg-akane/15 selection:text-akane">
 
@@ -4260,7 +4279,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (!target) return;
       if (getMyRole() === "viewer" || !canEditDay(target.day)) {
         const next = toggleLocalChecked(state.roomId, itemId, target.checked);
-        if (next) state.lastStampedId = itemId;
+        if (next) { state.lastStampedId = itemId; try { navigator.vibrate?.(15); } catch {} }
         showToast(next ? "已蓋上「済」章（本機個人打卡）" : "已取消本機個人打卡", "info");
         render();
         return;
@@ -4278,7 +4297,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const hasUnsyncedLocal = !offlineNow && itemId in localMap && Boolean(localMap[itemId]) !== Boolean(target.checked);
       const nextChecked = hasUnsyncedLocal ? Boolean(localMap[itemId]) : !isItemChecked(target);
       const items = (state.room.items || []).map(it => it.id === itemId ? { ...it, checked: nextChecked } : it);
-      if (nextChecked) state.lastStampedId = itemId;
+      if (nextChecked) { state.lastStampedId = itemId; try { navigator.vibrate?.(15); } catch {} }
       // 離線暫存：若結果與雲端原狀態相同，等於已抵銷，直接刪除本機覆寫鍵（不寫入 false），
       // 避免日後覆蓋旅伴的新打卡或誤顯示「待同步」
       const saveOfflineCheck = () => {
@@ -5411,7 +5430,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // =========================================================================
     // 14. RENDER VIEWS (Login, Lobby, Workspace)
     // =========================================================================
+    // 只有「換頁／換分頁／換日」時才開啟進場動畫；即時同步造成的重繪直接顯示
+    let lastRenderSig = "";
     function render() {
+      const sig = [state.view, state.roomId, state.activeTab, state.selectedDay, state.mobileDay, state.mobileSubView].join("|");
+      document.getElementById("app").classList.toggle("anim-on", sig !== lastRenderSig);
+      lastRenderSig = sig;
+      renderNow();
+    }
+    function renderNow() {
       const root = document.getElementById("app");
       if (state.view === "loading") {
         root.innerHTML = `
@@ -5499,7 +5526,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <div class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
           <div class="p-4 sm:p-5 rounded-2xl bg-washi border border-sand space-y-3">
             <div>
-              <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
               <h4 class="mt-1 font-serif text-base sm:text-lg font-bold text-sumi">建立全新旅行房間</h4>
               <p class="mt-1 text-xs text-stone leading-relaxed">內建多國範本，自動帶入即時匯率與邀請碼。</p>
             </div>
@@ -5510,7 +5536,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
           <div class="p-4 sm:p-5 rounded-2xl bg-washi border border-sand space-y-3">
             <div>
-              <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
               <h4 class="mt-1 font-serif text-base sm:text-lg font-bold text-sumi">輸入邀請碼加入行程</h4>
               <p class="mt-1 text-xs text-stone leading-relaxed">輸入邀請碼即可加入即時同步行程。</p>
             </div>
@@ -5563,7 +5588,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
               <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up">
                 <div>
-                  <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
                   <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">建立全新旅行房間</h2>
                   <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
                     內建多國範本，自動帶入即時匯率與邀請碼。
@@ -5578,7 +5602,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
               <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up" style="animation-delay:0.06s">
                 <div>
-                  <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
                   <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">輸入邀請碼加入行程</h2>
                   <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
                     輸入邀請碼即可加入即時同步行程。
@@ -5599,7 +5622,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
 
             ${state.lobbyLoading && !hasJoinedRooms ? `
-              <div class="bg-ivory border border-sand rounded-2xl p-8 text-center text-sm text-stone">正在驗證雲端房間狀態…</div>
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" role="status" aria-label="正在驗證雲端房間狀態">
+                ${[0,1,2].map(() => `<div class="ticket-card rounded-2xl p-5 space-y-3"><div class="skeleton h-4 w-1/3"></div><div class="skeleton h-6 w-3/4"></div><div class="skeleton h-3 w-1/2"></div></div>`).join("")}
+              </div>
             ` : !hasJoinedRooms ? `
               <div class="bg-ivory border border-dashed border-sand rounded-2xl p-8 sm:p-10 text-center space-y-2">
                 <div class="text-2xl">🗺️</div>
@@ -5611,8 +5636,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 ${state.recentRooms.map(r => {
                   const rm = ROLE_META[r.role] || ROLE_META.viewer;
                   const cur = r.currency || "JPY";
+                  const band = ({ JPY: "#C85A32", KRW: "#3A546D", TWD: "#3D6B5E", THB: "#C68B3C", USD: "#2C2A29" })[cur] || "#5F5852";
                   return `
-                    <div class="bg-ivory border border-sand hover:border-indigo/40 rounded-2xl p-5 shadow-editorial transition flex flex-col justify-between gap-4">
+                    <div class="ticket-card room-ticket rounded-2xl p-5 pt-6 shadow-editorial flex flex-col justify-between gap-4 overflow-hidden" style="--band:${band}">
                       <div>
                         <div class="flex items-center justify-between gap-2">
                           <div class="flex items-center gap-1.5">
@@ -5624,7 +5650,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                         <h4 class="mt-3 font-serif text-lg font-bold text-sumi break-words">${escapeHtml(r.title)}</h4>
                         <p class="mt-1 text-xs text-stone line-clamp-1">${escapeHtml(r.subtitle || getTripDateRangeText(r.startDate, r.daysCount))}</p>
                       </div>
-                      <div class="pt-3 border-t border-sand/70 flex items-center justify-between text-xs text-stone">
+                      <div class="pt-3 border-t-2 border-dashed border-sand flex items-center justify-between text-xs text-stone">
                         <span>${escapeHtml(getTripDateRangeText(r.startDate, r.daysCount))} · ${r.itemsCount || 0} 項</span>
                         <button data-enter-room="${escapeHtml(r.roomId)}" class="btn-enter-room px-3.5 py-2 rounded-xl bg-sumi text-washi font-medium hover:bg-sumi/90 transition">進入 →</button>
                       </div>
@@ -6614,7 +6640,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                     overlap: "bg-akane/10 text-akane-ink border-akane/30 font-medium"
                   };
                   return `
-                    <li class="tl-row${isFirst ? " is-first" : ""}${isLast ? " is-last" : ""}">
+                    <li class="tl-row${isFirst ? " is-first" : ""}${isLast ? " is-last" : ""}${checked ? " is-done" : ""}">
                       <div class="tl-time">
                         <div class="font-mono text-sm font-bold text-indigo">${escapeHtml(it.startTime || "--:--")}</div>
                         ${it.endTime ? `<div class="font-mono text-xs text-stone mt-0.5">${escapeHtml(it.endTime)}</div>` : ""}
