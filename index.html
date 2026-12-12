@@ -263,7 +263,8 @@
 <style>
   /* L3：白字實心茄色按鈕改用較深色，對比達 WCAG AA */
   .bg-akane.text-white, button.bg-akane, a.bg-akane { background-color: var(--akane-ink) !important; }
-  .hover\:bg-akane-ink:hover { background-color: #8E3817 !important; }
+  .hover\:bg-akane-ink:hover { background-color: var(--akane-ink-hover) !important; }
+  :root { --akane-ink-hover: #8E3817; }
   /* L2：關閉鈕觸控目標至少 44px */
   button[aria-label="關閉"] { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 </style>
@@ -1767,7 +1768,7 @@
       });
       document.querySelectorAll("button[data-tab]").forEach(b => {
         b.setAttribute("role", "tab");
-        b.setAttribute("aria-selected", /font-bold/.test(b.className) ? "true" : "false");
+        if (!b.hasAttribute("aria-selected")) b.setAttribute("aria-selected", /font-bold/.test(b.className) ? "true" : "false");
         if (b.parentElement && !b.parentElement.hasAttribute("role")) b.parentElement.setAttribute("role", "tablist");
       });
     }
@@ -1890,7 +1891,7 @@
     async function joinRoomByCode(rawCode) {
       const roomId = (rawCode || "").trim().toUpperCase();
       if (roomId.length < 4 || roomId.length > 20) {
-        showToast("請輸入正確的 6 碼房間邀請碼", "warn");
+        showToast("請輸入正確的房間邀請碼", "warn");
         return;
       }
       if (state.isDemoMode) {
@@ -1921,7 +1922,7 @@
             [`members.${state.user.uid}`]: {
               uid: state.user.uid,
               name: state.user.displayName || "旅伴",
-              email: state.user.email || "",
+              email: "", // 不在可被其他成員讀取的 members 內存放 email
               photoURL: state.user.photoURL || "",
               role: assignedRole,
               customDaysEnabled: false,
@@ -2143,6 +2144,7 @@
       // 因此用交易先讀伺服器上的版本，與本機編輯時的版本（updatedAt）不同就拒絕寫入。
       // 交易需要連上伺服器；離線時會失敗並提示，而不是默默排隊、之後再覆蓋別人的資料。
       const baseVersion = state.room?.updatedAt ?? null;
+      const prevMembers = state.room?.members || {};
       const roomRef = doc(db, "rooms", state.roomId);
       state.lastWriteErrorCode = null;
       try {
@@ -2150,7 +2152,16 @@
           const snap = await tx.get(roomRef);
           if (!snap.exists()) throw Object.assign(new Error("房間不存在"), { code: "not-found" });
           if ((snap.data().updatedAt ?? null) !== baseVersion) throw Object.assign(new Error("版本衝突"), { code: "stale-base" });
-          tx.update(roomRef, sanitized);
+          let payload = sanitized;
+          if (sanitized.members) {
+            const merged = { ...(snap.data().members || {}) };
+            for (const uid of Object.keys(sanitized.members)) {
+              if (JSON.stringify(sanitized.members[uid]) !== JSON.stringify(prevMembers[uid])) merged[uid] = sanitized.members[uid];
+            }
+            for (const uid of Object.keys(prevMembers)) if (!(uid in sanitized.members)) delete merged[uid];
+            payload = { ...sanitized, members: merged };
+          }
+          tx.update(roomRef, payload);
         });
         // 伺服器回傳最新快照前先記住新版本，避免連續快速編輯被誤判為版本衝突
         if (state.room) state.room = { ...state.room, updatedAt: sanitized.updatedAt };
@@ -2222,7 +2233,8 @@
     // =========================================================================
     async function handleGoogleLogin() {
       state.authError = null;
-      if (isInAppBrowser()) {
+      if (isInAppBrowser() && !state.inAppBypass) {
+        state.inAppWarn = true;
         try { await navigator.clipboard.writeText(location.href); } catch (_) {}
         state.authError = "偵測到您正在 LINE／Facebook 等內嵌瀏覽器，Google 不允許在此登入。已嘗試複製連結，請改用 Safari 或 Chrome 開啟（可點右上角「⋯」→「以瀏覽器開啟」，或貼上連結）。";
         render();
@@ -3327,7 +3339,10 @@
           return showToast(`Day ${targetDay} 已被主控者鎖定，請選擇有權限的日期`, "warn");
         }
         const stT = fd.get("startTime"), enT = fd.get("endTime");
-        if (stT && enT && enT < stT && !confirm("結束時間早於開始時間。要視為跨午夜（隔天結束）嗎？\n按「取消」可返回修改。")) return;
+        if (stT && enT && enT < stT && e.target.dataset.xmOk !== stT + ">" + enT) {
+          e.target.dataset.xmOk = stT + ">" + enT;
+          return showToast("結束時間早於開始時間，將視為跨午夜（隔天結束）。若無誤請再按一次儲存；有誤請先修改時間。", "warn");
+        }
         const selectedCur = (fd.get("costCurrency") || "TWD").toUpperCase();
         const updated = {
           id: isEdit ? item.id : newId("it_"),
@@ -3374,8 +3389,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
-            <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">AgentBase 多幣別智慧解析引擎</span>
-            <h3 class="font-serif text-lg font-bold">✨ AI 智慧匯入筆記與結構化格式</h3>
+            <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">規則式多幣別解析</span>
+            <h3 class="font-serif text-lg font-bold">📋 格式化匯入筆記（規則式解析，非 AI）</h3>
           </div>
           <button aria-label="關閉" id="imp-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
@@ -3386,7 +3401,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
           ` : ""}
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <input id="imp-title" value="AI 智慧匯入行前筆記" placeholder="文件標題（將存檔於主控校對後台）" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-washi/60 text-sm" />
+            <input id="imp-title" value="格式化匯入行前筆記" placeholder="文件標題（將存檔於主控校對後台）" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-washi/60 text-sm" />
             <div class="flex items-center justify-between sm:justify-end gap-2">
               <div class="flex items-center gap-1.5">
                 <span class="text-xs text-stone whitespace-nowrap">未標幣別預設：</span>
@@ -3431,14 +3446,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       document.getElementById("imp-run").onclick = async () => {
         const rawText = document.getElementById("imp-text").value.trim();
-        const title = document.getElementById("imp-title").value.trim() || "AI 智慧匯入文件";
+        const title = document.getElementById("imp-title").value.trim() || "格式化匯入文件";
         const defaultCurrency = defCurSel.value === "__ADD_CURRENCY__" ? "TWD" : (defCurSel.value || "TWD");
         if (!rawText) return showToast("請先貼上文字或點選範例按鈕", "warn");
 
         const body = document.getElementById("imp-body");
         body.innerHTML = `
           <div class="py-8 space-y-5">
-            <div class="text-center font-serif text-lg font-bold text-sumi">AgentBase 正在解析多幣別金額與日期權限…</div>
+            <div class="text-center font-serif text-lg font-bold text-sumi">正在解析…</div>
             <div class="max-w-sm mx-auto space-y-3 text-sm">
               <div class="flex items-center gap-3 p-3 rounded-xl bg-paper border border-sand">
                 <span class="w-5 h-5 rounded-full bg-akane text-white text-xs flex items-center justify-center animate-pulse">1</span>
@@ -3452,8 +3467,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </div>
         `;
 
-        await new Promise(r => setTimeout(r, 320));
-        const parsed = parseMessyNotes(rawText, Number(state.room.daysCount || 5), defaultCurrency);
+          const parsed = parseMessyNotes(rawText, Number(state.room.daysCount || 5), defaultCurrency);
         if (!parsed.length) {
           closeModal();
           showToast("未能辨識出有效行程，請確認文字包含時間、管線分隔符或金額", "warn");
@@ -4875,7 +4889,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               旅行手帳<br/><span class="text-indigo">全球多人協作行程規劃</span>
             </h1>
             <p class="mt-3 text-xs sm:text-sm text-stone leading-relaxed">
-              支援多國幣別獨立計價與即時線上匯率、分日權限控管、AI 智慧解析筆記、主控校對後台與一鍵匯出 PDF 手帳。
+              支援多國幣別獨立計價與即時線上匯率、分日權限控管、格式化匯入筆記、主控校對後台與一鍵匯出 PDF 手帳。
             </p>
 
             ${state.pendingInviteCode ? `
@@ -4889,6 +4903,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <div class="mt-5 p-4 rounded-2xl bg-akane/10 border border-akane/35 text-xs text-akane-ink leading-relaxed space-y-2">
                 <div class="font-bold">⚠️ Google 登入提示</div>
                 <p>${escapeHtml(state.authError)}</p>
+                ${state.inAppWarn ? `<button id="btn-force-login" type="button" class="mt-1 px-3 py-2 rounded-lg border border-akane/40 bg-ivory text-akane-ink font-medium">仍要嘗試在此登入</button>` : ""}
               </div>
             ` : ""}
 
@@ -4916,6 +4931,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         </div>
       `;
       document.getElementById("btn-google-login").onclick = handleGoogleLogin;
+      const forceBtn = document.getElementById("btn-force-login");
+      if (forceBtn) forceBtn.onclick = () => { state.inAppBypass = true; state.inAppWarn = false; handleGoogleLogin(); };
       document.getElementById("btn-demo-mode").onclick = startDemoMode;
     }
 
@@ -4962,11 +4979,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
                 <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">輸入邀請碼加入行程</h2>
                 <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
-                  輸入主控者分享的 6 碼房間代碼，即可進入共同編輯或檢視模式即時同步。
+                  輸入主控者分享的房間邀請碼，即可進入共同編輯或檢視模式即時同步。
                 </p>
               </div>
               <form id="join-room-form" class="mt-5 sm:mt-6 flex flex-col sm:flex-row gap-2">
-                <input id="join-code-input" maxlength="12" placeholder="輸入 6 碼邀請碼" class="w-full sm:flex-1 min-w-0 px-4 py-3 rounded-2xl border border-sand bg-washi font-mono text-sm uppercase tracking-widest focus:outline-none focus:border-indigo" />
+                <input id="join-code-input" maxlength="12" placeholder="輸入邀請碼" class="w-full sm:flex-1 min-w-0 px-4 py-3 rounded-2xl border border-sand bg-washi font-mono text-sm uppercase tracking-widest focus:outline-none focus:border-indigo" />
                 <button type="submit" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-indigo hover:bg-indigo/90 active:scale-[0.99] text-white text-sm font-medium transition cursor-pointer whitespace-nowrap">加入房間</button>
               </form>
             </div>
@@ -5349,7 +5366,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     function renderTabBtn(tabId, label) {
       const active = state.activeTab === tabId;
       return `
-        <button data-tab="${tabId}" class="px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition cursor-pointer ${active ? "border-akane text-akane-ink font-bold" : "border-transparent text-stone hover:text-sumi"}">
+        <button data-tab="${tabId}" role="tab" aria-selected="${active}" class="px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition cursor-pointer ${active ? "border-akane text-akane-ink font-bold" : "border-transparent text-stone hover:text-sumi"}">
           ${escapeHtml(label)}
         </button>
       `;
@@ -5358,7 +5375,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     function renderMobileBottomNavBtn(tabId, icon, label, badgeCount = 0) {
       const active = state.activeTab === tabId;
       return `
-        <button data-tab="${tabId}" class="relative flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition active:bg-paper/60 ${active ? "text-akane-ink font-bold" : "text-stone"}">
+        <button data-tab="${tabId}" role="tab" aria-selected="${active}" class="relative flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition active:bg-paper/60 ${active ? "text-akane-ink font-bold" : "text-stone"}">
           <span class="text-base leading-none">${icon}</span>
           <span>${escapeHtml(label)}</span>
           ${badgeCount > 0 ? `<span class="absolute top-1.5 right-[22%] min-w-[16px] h-4 px-1 rounded-full ${tabId === "owner" ? "bg-akane text-white" : "bg-paper text-sumi border border-sand"} text-[9px] font-mono font-bold flex items-center justify-center">${badgeCount}</span>` : ""}
@@ -6420,7 +6437,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div class="max-w-xl mx-auto bg-ivory border border-dashed border-sand rounded-2xl p-8 sm:p-10 text-center space-y-3">
             <div class="text-2xl">📂</div>
             <h3 class="font-serif text-lg font-bold">尚無 AI 匯入的原始文件紀錄</h3>
-            <p class="text-xs text-stone">當成員使用「✨ AI 智慧匯入」貼上筆記或預訂確認信後，原文將自動保存於此供主控者比對校對。</p>
+            <p class="text-xs text-stone">當成員使用「✨ 格式化匯入」貼上筆記或預訂確認信後，原文將自動保存於此供主控者比對校對。</p>
             <div class="pt-2">
               <button id="btn-empty-pdf" class="px-4 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition">📄 匯出目前行程 PDF 手帳</button>
             </div>
