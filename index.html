@@ -1551,18 +1551,45 @@
         return raw ? JSON.parse(raw) : {};
       } catch { return {}; }
     }
-    function toggleLocalChecked(roomId, itemId) {
+    function saveLocalCheckedMap(roomId, map) {
+      try { localStorage.setItem(`tabinote_local_check_${roomId}`, JSON.stringify(map)); } catch (_) {}
+    }
+    // baseline：本機尚無紀錄時，以房間內目前的打卡狀態為基準再反轉（否則已打卡的項目第一次「取消」會變成「再蓋一次」）
+    function toggleLocalChecked(roomId, itemId, baseline = false) {
       const map = getLocalCheckedMap(roomId);
-      map[itemId] = !map[itemId];
-      localStorage.setItem(`tabinote_local_check_${roomId}`, JSON.stringify(map));
+      const cur = itemId in map ? Boolean(map[itemId]) : Boolean(baseline);
+      map[itemId] = !cur;
+      saveLocalCheckedMap(roomId, map);
       return map[itemId];
     }
+    function setLocalChecked(roomId, itemId, value) {
+      const map = getLocalCheckedMap(roomId);
+      if (value === null) delete map[itemId]; else map[itemId] = Boolean(value);
+      saveLocalCheckedMap(roomId, map);
+    }
+    // 本機打卡紀錄對所有角色一律生效：檢視者、被鎖定的日期，以及主控者／編輯者離線時的暫存打卡
     function isItemChecked(item) {
-      if (getMyRole() === "viewer" || !canEditDay(item.day)) {
-        const localMap = getLocalCheckedMap(state.roomId);
-        return item.id in localMap ? Boolean(localMap[item.id]) : Boolean(item.checked);
-      }
-      return Boolean(item.checked);
+      const localMap = getLocalCheckedMap(state.roomId);
+      return item.id in localMap ? Boolean(localMap[item.id]) : Boolean(item.checked);
+    }
+    // 可編輯的項目上，本機暫存一旦與伺服器一致就清掉，避免之後別人改了狀態卻被本機覆寫蓋住
+    function pruneLocalChecked(room) {
+      if (!state.roomId || !room) return;
+      const map = getLocalCheckedMap(state.roomId);
+      let changed = false;
+      const canEditAny = getMyRole() !== "viewer";
+      (room.items || []).forEach(it => {
+        // 檢視者／被鎖定日期的本機打卡是「個人打卡」，要一直保留；只清理可編輯項目上已與伺服器一致的暫存
+        if (!canEditAny || !canEditDay(it.day)) return;
+        if (it.id in map && Boolean(map[it.id]) === Boolean(it.checked)) { delete map[it.id]; changed = true; }
+      });
+      if (changed) saveLocalCheckedMap(state.roomId, map);
+    }
+    // 判斷寫入失敗是否為「離線／連不上伺服器」類型
+    function isOfflineWriteError(err) {
+      const code = err?.code || "";
+      return code === "unavailable" || code === "failed-precondition" || code === "deadline-exceeded" ||
+        /offline|network|unavailable/i.test(err?.message || "");
     }
 
     function getCachedRooms(uid) {
@@ -2045,6 +2072,7 @@
           }
 
           state.room = data;
+          if (!fromCache) pruneLocalChecked(data);
           state.view = "workspace";
           if (state.isPureMobileMode) state.activeTab = "mobile";
           updateMobilePwaManifest(roomId, data.title || "旅行手帳");
@@ -2155,6 +2183,7 @@
       const prevMembers = state.room?.members || {};
       const roomRef = doc(db, "rooms", state.roomId);
       state.lastWriteErrorCode = null;
+      state.lastWriteOffline = false;
       try {
         let committed = null;
         await runTransaction(db, async (tx) => {
@@ -2186,9 +2215,10 @@
       } catch (err) {
         console.error("Update room error:", err);
         state.lastWriteErrorCode = err.code || "unknown";
+        state.lastWriteOffline = isOfflineWriteError(err);
         if (err.code === "stale-base") {
           showToast("此行程剛被其他裝置更新，您的修改未送出，以免蓋掉對方的內容。請確認畫面是最新版後再操作一次。", "warn");
-        } else if (err.code === "unavailable" || err.code === "failed-precondition" || /offline/i.test(err.message || "")) {
+        } else if (state.lastWriteOffline) {
           showToast("目前連不上伺服器，修改未儲存。請確認網路後再試。", "error");
         } else {
           showToast(`儲存失敗：${err.code === "permission-denied" ? "您的目前角色或日期沒有修改權限" : err.message}`, "error");
@@ -3791,25 +3821,25 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const target = (state.room.items || []).find(it => it.id === itemId);
       if (!target) return;
       if (getMyRole() === "viewer" || !canEditDay(target.day)) {
-        const next = toggleLocalChecked(state.roomId, itemId);
+        const next = toggleLocalChecked(state.roomId, itemId, target.checked);
         if (next) state.lastStampedId = itemId;
         showToast(next ? "已蓋上「済」章（本機個人打卡）" : "已取消本機個人打卡", "info");
         render();
         return;
       }
-      const items = (state.room.items || []).map(it => {
-        if (it.id !== itemId) return it;
-        const next = !it.checked;
-        if (next) state.lastStampedId = itemId;
-        return { ...it, checked: next };
-      });
+      // 以「畫面上目前顯示的狀態」為準再反轉（可能含離線時留下的本機暫存）
+      const nextChecked = !isItemChecked(target);
+      const items = (state.room.items || []).map(it => it.id === itemId ? { ...it, checked: nextChecked } : it);
+      if (nextChecked) state.lastStampedId = itemId;
       const saved = await safeUpdateRoom({ items });
-      if (saved === false && state.lastWriteErrorCode === "unavailable") {
-        // 手機離線時仍可蓋「本機個人打卡」，不影響房間資料
-        const next = toggleLocalChecked(state.roomId, itemId);
-        if (next) state.lastStampedId = itemId;
-        showToast(next ? "離線中：已蓋上本機個人打卡，連線後可再同步" : "已取消本機個人打卡", "info");
+      if (saved === false && state.lastWriteOffline) {
+        // 離線時仍可蓋「本機個人打卡」；連線後只要再點一次就會寫回房間並同步給旅伴
+        setLocalChecked(state.roomId, itemId, nextChecked);
+        showToast(nextChecked ? "離線中：已蓋上本機打卡，連線後再點一次即可同步給旅伴" : "離線中：已取消本機打卡，連線後再點一次即可同步給旅伴", "info");
         render();
+      } else if (saved !== false) {
+        // 已成功寫回房間，清掉本機暫存，避免之後別人改了狀態卻被本機覆寫蓋住
+        setLocalChecked(state.roomId, itemId, null);
       }
     }
 
@@ -4515,7 +4545,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
     function toggleCheck(id) {
       const m = loadChecks();
-      const it = DATA.items.find(x => x.id === id);
+      const it = DATA.items.find(x => String(x.id) === String(id));
       const curVal = id in m ? Boolean(m[id]) : Boolean(it?.checked);
       m[id] = !curVal;
       try { localStorage.setItem(CHECK_KEY, JSON.stringify(m)); } catch {}
@@ -4523,7 +4553,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       render();
     }
     function esc(s) {
-      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    }
+    // 放進「單引號包住的行內事件屬性」的 JS 參數：先 JSON 字串化（處理反斜線、雙引號與換行），
+    // 再做 HTML 跳脫（屬性值會先被 HTML 解碼，再當 JS 執行，所以 & 與 ' 都必須先轉成實體）
+    function jsAttr(v) {
+      return JSON.stringify(String(v)).replace(/&/g,"&amp;").replace(/'/g,"&#39;");
     }
     function showToast(msg) {
       const t = document.getElementById("toast");
@@ -4588,13 +4623,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <div class="detail-box">
           \${Number(item.cost) > 0 ? \`<div class="detail-row"><span style="color:var(--stone);">預估花費</span><span class="mono" style="font-weight:700;">\${fmtMoney(item.cost, item.costCurrency)} \${item.costCurrency !== base ? "(≈ " + fmtMoney(inBase, base) + ")" : ""}</span></div>\` : ""}
           <div class="detail-row"><span style="color:var(--stone);">預約狀態</span><span style="font-weight:700;">\${STATUS_META[item.status] || "現場購票"}</span></div>
-          \${item.bookingRef ? \`<div class="detail-row" style="align-items:center;"><span style="color:var(--stone);">預約代號</span><button class="btn mono" onclick="copyText('\${esc(item.bookingRef)}','已複製代號 \${esc(item.bookingRef)}')">\${esc(item.bookingRef)} · 複製</button></div>\` : ""}
+          \${item.bookingRef ? \`<div class="detail-row" style="align-items:center;"><span style="color:var(--stone);">預約代號</span><button class="btn mono" onclick='copyRefById(\${jsAttr(item.id)})'>\${esc(item.bookingRef)} · 複製</button></div>\` : ""}
           \${item.location ? \`<div style="border-top:1px solid var(--sand);margin-top:8px;padding-top:8px;"><div style="font-size:12px;color:var(--stone);">地點 / 地址</div><div style="margin-top:2px;word-break:break-word;">\${esc(item.location)}</div></div>\` : ""}
           \${item.notes ? \`<div style="border-top:1px solid var(--sand);margin-top:8px;padding-top:8px;"><div style="font-size:12px;color:var(--stone);">旅伴備註</div><div style="margin-top:2px;line-height:1.55;word-break:break-word;">\${esc(item.notes)}</div></div>\` : ""}
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;">
           <a class="btn" style="padding:12px;" href="https://www.google.com/maps/search/?api=1&query=\${encodeURIComponent(item.location || item.title)}" target="_blank" rel="noopener">🗺️ Google 地圖</a>
-          <button class="btn \${checked ? "" : "btn-akane"}" style="padding:12px;" onclick="closeSheet();toggleCheck('\${esc(item.id)}')">\${checked ? "取消「済」打卡" : "蓋上「済」打卡章"}</button>
+          <button class="btn \${checked ? "" : "btn-akane"}" style="padding:12px;" onclick='closeSheet();toggleCheck(\${jsAttr(item.id)})'>\${checked ? "取消「済」打卡" : "蓋上「済」打卡章"}</button>
         </div>
       \`;
       sheetOpener = document.activeElement;
@@ -4705,7 +4740,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <div class="tl-body">
                   <div class="card \${checked ? "checked" : ""}">
                     <div class="card-body" style="cursor:default;">
-                      <div role="button" tabindex="0" aria-label="查看「\${esc(it.title)}」詳情" style="cursor:pointer;" onclick='openSheetById(\${JSON.stringify(String(it.id)).replace(/'/g,"&#39;")})' onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
+                      <div role="button" tabindex="0" aria-label="查看「\${esc(it.title)}」詳情" style="cursor:pointer;" onclick='openSheetById(\${jsAttr(it.id)})' onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
                         <div class="meta-row">
                           <span class="badge">\${cat.icon} \${cat.label}</span>
                           \${it.bookingRef ? \`<span class="badge mono" style="color:var(--indigo);font-weight:700;">#\${esc(it.bookingRef)}</span>\` : ""}
@@ -4715,7 +4750,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                       </div>
                       \${it.location ? \`<a class="item-loc" href="https://www.google.com/maps/search/?api=1&query=\${encodeURIComponent(it.location)}" target="_blank" rel="noopener">📍 \${esc(it.location)} ↗</a>\` : ""}
                     </div>
-                    <button type="button" class="stamp-btn \${checked ? "stamped serif" : ""}" aria-pressed="\${checked}" aria-label="\${checked ? "取消打卡" : "打卡"}：\${esc(it.title)}" onclick="toggleCheck('\${esc(it.id)}')">\${checked ? "済" : "打卡"}</button>
+                    <button type="button" class="stamp-btn \${checked ? "stamped serif" : ""}" aria-pressed="\${checked}" aria-label="\${checked ? "取消打卡" : "打卡"}：\${esc(it.title)}" onclick='toggleCheck(\${jsAttr(it.id)})'>\${checked ? "済" : "打卡"}</button>
                   </div>
                 </div>
               </li>
@@ -4745,8 +4780,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   <div class="mono" style="font-size:14px;font-weight:800;color:var(--indigo);">\${esc(it.bookingRef || "現場出示憑證")}</div>
                 </div>
                 <div style="display:flex;gap:6px;">
-                  \${it.bookingRef ? \`<button class="btn" onclick='copyRefById(\${JSON.stringify(String(it.id)).replace(/'/g,"&#39;")})'>複製代號</button>\` : ""}
-                  <button class="btn btn-primary" onclick='openSheetById(\${JSON.stringify(String(it.id)).replace(/'/g,"&#39;")})'>詳情</button>
+                  \${it.bookingRef ? \`<button class="btn" onclick='copyRefById(\${jsAttr(it.id)})'>複製代號</button>\` : ""}
+                  <button class="btn btn-primary" onclick='openSheetById(\${jsAttr(it.id)})'>詳情</button>
                 </div>
               </div>
             </div>

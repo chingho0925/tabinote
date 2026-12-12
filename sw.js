@@ -4,9 +4,10 @@
  * - 跨網域靜態資源：stale-while-revalidate
  * - 只快取下列白名單內的靜態資源；Firestore / Auth / 匯率 API 等其他請求一律直接走網路
  *   （Firestore 的離線資料由 SDK 自己的 IndexedDB 快取負責）
+ * 安裝時也會預先快取主頁面本身（sw.js 所在資料夾），第一次載入後即使馬上離線也能開啟。
  * 更新 app 後請把 VERSION 加一，舊快取會在 activate 時清掉。
  */
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL_CACHE = `tabinote-shell-${VERSION}`;
 const ASSET_CACHE = `tabinote-assets-${VERSION}`;
 
@@ -31,6 +32,14 @@ const STATIC_HOSTS = new Set([
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const assets = await caches.open(ASSET_CACHE);
+    // 預先快取主頁面：sw.js 與 HTML 放同一資料夾，scope 即該資料夾（網址結尾 /）；
+    // 同時嘗試 index.html，涵蓋「直接開 /index.html」的情況。找不到（404）就略過，不影響安裝。
+    const shell = await caches.open(SHELL_CACHE);
+    const scope = self.registration.scope;
+    await Promise.allSettled([scope, new URL("./index.html", scope).href].map(async (url) => {
+      const res = await fetch(new Request(url, { cache: "reload" }));
+      if (res && res.ok) await shell.put(url, res);
+    }));
     // 先用 cors 預載：<script type="module"> 的 import 一律是 CORS 請求，
     // 若快取的是 no-cors 的 opaque response，模組會載入失敗（Firebase 整個壞掉，無法同步）。
     // 只有非模組資源（Tailwind、字型 CSS）才允許退回 no-cors。
@@ -71,10 +80,14 @@ self.addEventListener("fetch", (event) => {
       try {
         // no-cache：每次都向伺服器驗證，避免 GitHub Pages 的 HTTP 快取讓部分裝置長時間停在舊版程式
         const res = await fetch(req, { cache: "no-cache" });
-        if (res && res.ok) cache.put(req.url.split("?")[0], res.clone());
+        // cache.put 包進 waitUntil：頁面載入完成、回應已交出後，寫入仍會完成，不會被中途終止
+        if (res && res.ok) event.waitUntil(cache.put(req.url.split("?")[0], res.clone()).catch(() => {}));
         return res;
       } catch (err) {
-        const cached = (await cache.match(req.url.split("?")[0])) || (await cache.match(req, { ignoreSearch: true }));
+        const cached = (await cache.match(req.url.split("?")[0])) ||
+          (await cache.match(req, { ignoreSearch: true })) ||
+          (await cache.match(self.registration.scope)) ||
+          (await cache.match(new URL("./index.html", self.registration.scope).href));
         if (cached) return cached;
         return new Response("目前離線，且尚未快取此頁面。請先在有網路時開啟一次。", {
           status: 503,
@@ -91,13 +104,15 @@ self.addEventListener("fetch", (event) => {
     let cached = await cache.match(req);
     // CORS 請求（例如 ES module）不能使用 opaque 快取，否則會載入失敗；丟掉並改走網路
     if (cached && cached.type === "opaque" && req.mode === "cors") {
-      cache.delete(req);
+      event.waitUntil(cache.delete(req));
       cached = undefined;
     }
-    const network = fetch(req).then((res) => {
-      if (res && (res.ok || res.type === "opaque")) cache.put(req, res.clone());
+    const network = fetch(req).then(async (res) => {
+      // 背景更新也包進 waitUntil（見下方）：先回傳快取給頁面，SW 不會在更新完成前被終止
+      if (res && (res.ok || res.type === "opaque")) await cache.put(req, res.clone());
       return res;
     }).catch(() => null);
+    event.waitUntil(network);
     return cached || (await network) || new Response("", { status: 504 });
   })());
 });
