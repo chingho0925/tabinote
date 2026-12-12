@@ -5262,6 +5262,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       });
 
       const container = document.getElementById("tab-content");
+      // 儀表板的各區塊（KPI、行前檢查、衝突提醒、主版面）是 #tab-content 的直接子元素，需要自己給垂直間距，
+      // 否則區塊會上下貼在一起、看起來像互相重疊。其他分頁的根容器自行處理間距，不受影響。
+      container.className = state.activeTab === "dashboard" ? "space-y-4 sm:space-y-5" : "";
       if (state.activeTab === "dashboard") renderDashboardTab(container);
       else if (state.activeTab === "mobile") renderMobileCompanionTab(container, false);
       else if (state.activeTab === "members") renderMembersTab(container);
