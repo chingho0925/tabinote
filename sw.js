@@ -6,7 +6,7 @@
  *   （Firestore 的離線資料由 SDK 自己的 IndexedDB 快取負責）
  * 更新 app 後請把 VERSION 加一，舊快取會在 activate 時清掉。
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL_CACHE = `tabinote-shell-${VERSION}`;
 const ASSET_CACHE = `tabinote-assets-${VERSION}`;
 
@@ -31,10 +31,18 @@ const STATIC_HOSTS = new Set([
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const assets = await caches.open(ASSET_CACHE);
-    // no-cors：跨網域資源會是 opaque response，仍可被 <script>/<link> 離線使用
+    // 先用 cors 預載：<script type="module"> 的 import 一律是 CORS 請求，
+    // 若快取的是 no-cors 的 opaque response，模組會載入失敗（Firebase 整個壞掉，無法同步）。
+    // 只有非模組資源（Tailwind、字型 CSS）才允許退回 no-cors。
     await Promise.allSettled(PRECACHE_ASSETS.map(async (url) => {
-      const res = await fetch(new Request(url, { mode: "no-cors" }));
-      await assets.put(url, res);
+      let res;
+      try {
+        res = await fetch(new Request(url, { mode: "cors" }));
+      } catch (err) {
+        if (url.includes("/firebasejs/")) throw err;
+        res = await fetch(new Request(url, { mode: "no-cors" }));
+      }
+      if (res && (res.ok || res.type === "opaque")) await assets.put(url, res);
     }));
     await self.skipWaiting();
   })());
@@ -61,7 +69,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL_CACHE);
       try {
-        const res = await fetch(req);
+        // no-cache：每次都向伺服器驗證，避免 GitHub Pages 的 HTTP 快取讓部分裝置長時間停在舊版程式
+        const res = await fetch(req, { cache: "no-cache" });
         if (res && res.ok) cache.put(req.url.split("?")[0], res.clone());
         return res;
       } catch (err) {
@@ -79,7 +88,12 @@ self.addEventListener("fetch", (event) => {
   // 靜態資源：stale-while-revalidate（同網域與 CDN）
   event.respondWith((async () => {
     const cache = await caches.open(ASSET_CACHE);
-    const cached = await cache.match(req);
+    let cached = await cache.match(req);
+    // CORS 請求（例如 ES module）不能使用 opaque 快取，否則會載入失敗；丟掉並改走網路
+    if (cached && cached.type === "opaque" && req.mode === "cors") {
+      cache.delete(req);
+      cached = undefined;
+    }
     const network = fetch(req).then((res) => {
       if (res && (res.ok || res.type === "opaque")) cache.put(req, res.clone());
       return res;
