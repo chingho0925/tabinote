@@ -32,11 +32,13 @@
               paper: '#F3EDE2',
               sand: '#E8E1D5',
               sumi: '#2C2A29',
-              stone: '#78716C',
+              stone: '#5F5852',
               akane: '#C85A32',
+              'akane-ink': '#A8441F',
               matcha: '#3D6B5E',
               indigo: '#3A546D',
               amber: '#C68B3C',
+              'amber-ink': '#8F5F12',
             },
             fontFamily: {
               serif: ['"Noto Serif TC"', 'serif'],
@@ -93,11 +95,13 @@
       --paper: #F3EDE2;
       --sand: #E8E1D5;
       --sumi: #2C2A29;
-      --stone: #78716C;
+      --stone: #5F5852;
       --akane: #C85A32;
       --matcha: #3D6B5E;
       --indigo: #3A546D;
       --amber: #C68B3C;
+      --akane-ink: #A8441F;
+      --amber-ink: #8F5F12;
     }
 
     html {
@@ -200,6 +204,27 @@
       box-shadow: inset 0 0 0 1.5px rgba(200, 90, 50, 0.35);
     }
 
+    /* 手機旅伴時間軸：左側時間、中間細線串起各站、右側卡片 */
+    .tl-list { list-style: none; margin: 0; padding: 0; }
+    .tl-row { display: grid; grid-template-columns: 3.1rem 1.25rem minmax(0, 1fr); column-gap: 0.5rem; }
+    .tl-time { padding-top: 0.85rem; text-align: right; line-height: 1.15; }
+    .tl-rail { position: relative; }
+    .tl-rail::before {
+      content: ''; position: absolute; left: 50%; width: 2px; margin-left: -1px;
+      top: 0; bottom: 0; background: var(--sand);
+    }
+    .tl-row.is-first .tl-rail::before { top: 1.45rem; }
+    .tl-row.is-last .tl-rail::before { bottom: auto; height: 1.45rem; }
+    .tl-row.is-first.is-last .tl-rail::before { display: none; }
+    .tl-dot {
+      position: absolute; left: 50%; top: 1rem; width: 0.95rem; height: 0.95rem; margin-left: -0.475rem;
+      border-radius: 9999px; background: var(--ivory); border: 2px solid var(--indigo); z-index: 1;
+    }
+    .tl-dot.is-done { background: var(--akane); border-color: var(--akane); }
+    .tl-dot.is-next { border-color: var(--akane); box-shadow: 0 0 0 4px rgba(200, 90, 50, 0.2); }
+
+    :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+
     /* Bottom Sheet Drawer */
     .bottom-sheet-backdrop { transition: opacity 0.26s ease; }
     .bottom-sheet-panel { transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -239,7 +264,7 @@
 <body class="washi-bg min-h-screen text-sumi selection:bg-akane/15 selection:text-akane">
 
   <!-- Global Toast Container (Adaptive top-center on mobile, top-right on tablet/desktop) -->
-  <div id="toast-container" class="fixed top-3 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:top-4 sm:right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] pointer-events-none pt-safe"></div>
+  <div id="toast-container" role="status" aria-live="polite" class="fixed top-3 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:top-4 sm:right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] pointer-events-none pt-safe"></div>
 
   <!-- Main App Root -->
   <div id="app" class="min-h-screen flex flex-col" style="position:relative;z-index:10;background:#FAF8F5;"></div>
@@ -261,6 +286,9 @@
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
       getFirestore,
+      initializeFirestore,
+      persistentLocalCache,
+      persistentMultipleTabManager,
       doc,
       getDoc,
       setDoc,
@@ -283,7 +311,15 @@
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    const db = getFirestore(app);
+    // 啟用 IndexedDB 本機快取：看過的行程在離線時仍可由快取開啟（配合 sw.js 的 app shell 快取）。
+    // 若瀏覽器不支援（例如部分無痕模式）則退回預設的記憶體快取。
+    let db;
+    try {
+      db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+    } catch (err) {
+      console.warn("Firestore 離線快取未啟用，改用預設設定：", err);
+      db = getFirestore(app);
+    }
     const googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: "select_account" });
 
@@ -500,10 +536,10 @@
             </div>
             <div class="p-4 sm:p-5 border-b border-sand bg-washi/80 flex items-center justify-between gap-2 shrink-0">
               <div class="min-w-0">
-                <div class="text-[11px] font-mono uppercase tracking-wider text-indigo font-medium">Currency Preferences</div>
+                <div class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">Currency Preferences</div>
                 <h3 class="font-serif text-base font-bold text-sumi truncate">💱 常用幣別管理（預設：台幣 / 日圓 / 韓元）</h3>
               </div>
-              <button type="button" id="fav-cur-close" class="p-2 rounded-lg hover:bg-paper text-stone shrink-0">✕</button>
+              <button aria-label="關閉" type="button" id="fav-cur-close" class="p-2 rounded-lg hover:bg-paper text-stone shrink-0">✕</button>
             </div>
 
             <div class="p-4 sm:p-5 space-y-5 overflow-y-auto text-sm">
@@ -511,7 +547,7 @@
               <div class="space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-xs font-bold text-sumi">目前已啟用的常用幣別（下拉選單優先顯示）</span>
-                  <button type="button" id="fav-cur-reset" class="text-[11px] text-stone hover:text-akane underline">恢復預設 (TWD/JPY/KRW)</button>
+                  <button type="button" id="fav-cur-reset" class="text-xs text-stone hover:text-akane-ink underline">恢復預設 (TWD/JPY/KRW)</button>
                 </div>
                 <div class="flex flex-wrap gap-2">
                   ${favs.map(code => {
@@ -522,8 +558,8 @@
                         <span class="font-mono font-bold">${code}</span>
                         <span>${escapeHtml(c.name)}</span>
                         ${isDefault
-                          ? `<span class="text-[10px] opacity-75">預設</span>`
-                          : `<button type="button" data-remove-cur="${code}" class="fav-cur-remove ml-0.5 px-1.5 py-0.5 rounded hover:bg-akane/15 text-stone hover:text-akane" title="從常用移除">✕</button>`}
+                          ? `<span class="text-xs opacity-75">預設</span>`
+                          : `<button type="button" data-remove-cur="${code}" aria-label="從常用幣別移除 ${code}" class="fav-cur-remove ml-0.5 px-1.5 py-0.5 rounded hover:bg-akane/15 text-stone hover:text-akane-ink" title="從常用移除">✕</button>`}
                       </span>
                     `;
                   }).join("")}
@@ -543,10 +579,10 @@
                         <button type="button" data-add-cur="${c.code}" class="fav-cur-add text-left p-2.5 rounded-xl border border-sand bg-washi/60 hover:bg-paper hover:border-indigo/40 transition active:scale-[0.99]">
                           <div class="flex items-center justify-between">
                             <span class="font-mono font-bold text-xs text-indigo">${c.code}</span>
-                            <span class="text-[11px] text-stone">${escapeHtml(c.symbol.trim())}</span>
+                            <span class="text-xs text-stone">${escapeHtml(c.symbol.trim())}</span>
                           </div>
                           <div class="text-xs font-medium text-sumi mt-0.5">${escapeHtml(c.name)}</div>
-                          <div class="text-[10px] font-mono text-stone mt-0.5">1 ≈ NT$${Number(rate).toPrecision(3)}</div>
+                          <div class="text-xs font-mono text-stone mt-0.5">1 ≈ NT$${Number(rate).toPrecision(3)}</div>
                         </button>
                       `;
                     }).join("")}
@@ -845,9 +881,9 @@
     // 3. CONSTANTS & CATEGORY / STATUS / ROLE DEFINITIONS
     // =========================================================================
     const CATEGORY_META = {
-      hotel:     { label: "住宿", icon: "🏨", badge: "bg-amber/15 text-amber border-amber/30", bar: "bg-amber" },
+      hotel:     { label: "住宿", icon: "🏨", badge: "bg-amber/15 text-amber-ink border-amber/30", bar: "bg-amber" },
       transport: { label: "交通", icon: "✈️", badge: "bg-indigo/10 text-indigo border-indigo/25", bar: "bg-indigo" },
-      food:      { label: "餐飲", icon: "🍜", badge: "bg-akane/10 text-akane border-akane/25", bar: "bg-akane" },
+      food:      { label: "餐飲", icon: "🍜", badge: "bg-akane/10 text-akane-ink border-akane/25", bar: "bg-akane" },
       spot:      { label: "景點門票", icon: "🎫", badge: "bg-matcha/15 text-matcha border-matcha/25", bar: "bg-matcha" },
       shopping:  { label: "購物其他", icon: "🛍️", badge: "bg-purple-700/10 text-purple-800 border-purple-700/20", bar: "bg-purple-700" }
     };
@@ -860,13 +896,13 @@
 
     const STATUS_META = {
       confirmed: { label: "已確認", badge: "bg-matcha/15 text-matcha border-matcha/30" },
-      pending:   { label: "待預約", badge: "bg-amber/15 text-amber border-amber/35" },
+      pending:   { label: "待預約", badge: "bg-amber/15 text-amber-ink border-amber/35" },
       onsite:    { label: "現場購票", badge: "bg-paper text-stone border-sand" }
     };
     const STATUS_ORDER = ["confirmed", "pending", "onsite"];
 
     const ROLE_META = {
-      owner:  { label: "主控者", shortLabel: "主控", icon: "👑", badge: "bg-amber/15 text-amber border-amber/35" },
+      owner:  { label: "主控者", shortLabel: "主控", icon: "👑", badge: "bg-amber/15 text-amber-ink border-amber/35" },
       editor: { label: "共同編輯", shortLabel: "編輯", icon: "✏️", badge: "bg-indigo/10 text-indigo border-indigo/25" },
       viewer: { label: "僅限檢視", shortLabel: "檢視", icon: "👁️", badge: "bg-paper text-stone border-sand" }
     };
@@ -1037,10 +1073,10 @@
       const styles = {
         info: "bg-sumi text-washi border-sumi",
         success: "bg-matcha text-white border-matcha",
-        error: "bg-akane text-white border-akane",
-        warn: "bg-amber text-white border-amber"
+        error: "bg-akane-ink text-white border-akane-ink",
+        warn: "bg-amber-ink text-white border-amber-ink"
       };
-      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-float border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 animate-fade-up ${styles[type] || styles.info}`;
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-float border text-sm font-medium flex items-center justify-between gap-3 animate-fade-up ${styles[type] || styles.info}`;
       el.innerHTML = `<span>${escapeHtml(message)}</span>`;
       container.appendChild(el);
       setTimeout(() => {
@@ -1155,29 +1191,244 @@
       return { s, e: explicit ? e : s + (DEFAULT_DURATION_MINS[normalizeCategory(it.category)] || 60), explicit };
     }
 
+    // =========================================================================
+    // 相鄰行程的「移動區間」：行前檢查（移動緩衝）與手機時間軸共用同一份資料
+    // 注意：這裡的分鐘數是「前一站結束 → 下一站開始」的行程間隔，不是路線規劃算出的實際車程。
+    // buildOfflineMobileCompanionHtml 會用 toString() 把這幾個函式原封不動帶進離線單檔。
+    // =========================================================================
+    const TRANSIT_TIGHT_MINS = 20;   // 間隔低於此值且地點不同 → 移動緩衝不足
+    const TRANSIT_FREE_MINS = 90;    // 間隔達此值 → 視為空檔，不標示為移動
+    const TRANSIT_MODE_RULES = [
+      { re: "新幹線|特急|電車|電鐵|地鐵|捷運|\\bJR\\b|\\bMRT\\b|\\bmetro\\b|\\bsubway\\b|\\btrain\\b|火車|高鐵|列車", icon: "🚆", label: "電車" },
+      { re: "巴士|公車|\\bbus\\b|客運", icon: "🚌", label: "巴士" },
+      { re: "計程車|\\btaxi\\b|\\buber\\b|叫車", icon: "🚕", label: "計程車" },
+      { re: "租車|自駕|開車", icon: "🚗", label: "開車" },
+      { re: "渡輪|\\bferry\\b|郵輪|搭船", icon: "⛴️", label: "渡輪" },
+      { re: "步行|走路|\\bwalk\\b", icon: "🚶", label: "步行" },
+      { re: "航班|飛機|\\bflight\\b|機場", icon: "✈️", label: "航班" }
+    ];
+
+    function inferTransitMode(a, b) {
+      const text = [b, a]
+        .filter(x => normalizeCategory(x.category) === "transport")
+        .map(x => `${x.title || ""} ${x.notes || ""}`)
+        .join(" ");
+      if (!text.trim()) return null;
+      for (const rule of TRANSIT_MODE_RULES) {
+        if (new RegExp(rule.re, "i").test(text)) return { icon: rule.icon, label: rule.label };
+      }
+      return null;
+    }
+
+    function transitBetween(a, b) {
+      const ra = itemEffectiveRange(a), rb = itemEffectiveRange(b);
+      if (!ra || !rb) return null;
+      const gap = rb.s - ra.e;
+      const la = (a.location || "").trim(), lb = (b.location || "").trim();
+      const hasBoth = Boolean(la && lb);
+      const sameLoc = hasBoth && la === lb;
+      const overlap = gap < 0;
+      return {
+        a, b, gap, hasBoth, sameLoc, overlap,
+        implied: !(ra.explicit && rb.explicit),
+        tight: !overlap && gap < TRANSIT_TIGHT_MINS && hasBoth && !sameLoc,
+        mode: inferTransitMode(a, b)
+      };
+    }
+
+    function computeTransitSegments(dayItems) {
+      const list = (dayItems || [])
+        .map(it => ({ it, r: itemEffectiveRange(it) }))
+        .filter(x => x.r)
+        .sort((x, y) => x.r.s - y.r.s)
+        .map(x => x.it);
+      const segs = [];
+      for (let i = 0; i < list.length - 1; i++) {
+        const seg = transitBetween(list[i], list[i + 1]);
+        if (seg) segs.push(seg);
+      }
+      return segs;
+    }
+
+    function formatTransitMins(n) {
+      n = Math.max(0, Math.round(n));
+      if (n < 60) return `${n} 分`;
+      const h = Math.floor(n / 60), m = n % 60;
+      return m ? `${h} 小時 ${m} 分` : `${h} 小時`;
+    }
+
+    // 時間軸上兩張卡片之間顯示的文字；回傳 null 代表不需要顯示
+    function describeTransit(seg) {
+      if (!seg) return null;
+      if (seg.overlap) {
+        return { kind: "overlap", icon: "⚠️", text: seg.implied ? "可能與下一項重疊（依預設時長推算）" : `與下一項重疊 ${formatTransitMins(-seg.gap)}` };
+      }
+      if (seg.tight) {
+        return { kind: "tight", icon: "⚠️", text: seg.gap === 0 ? "無間隔・移動緩衝不足" : `僅 ${formatTransitMins(seg.gap)}・移動緩衝不足` };
+      }
+      if (seg.sameLoc || seg.gap === 0) return null;
+      if (seg.gap >= TRANSIT_FREE_MINS) return { kind: "free", icon: "☕", text: `空檔 ${formatTransitMins(seg.gap)}` };
+      if (!seg.hasBoth) return { kind: "move", icon: "⏱", text: `間隔約 ${formatTransitMins(seg.gap)}` };
+      return { kind: "move", icon: seg.mode ? seg.mode.icon : "🧭", text: `約 ${formatTransitMins(seg.gap)}・${seg.mode ? seg.mode.label : "移動"}` };
+    }
+
     // 補強檢查：缺結束時間的項目以預設時長推算重疊；相鄰行程地點不同且間隔不足 20 分鐘則警示
     function detectScheduleWarnings(items) {
       const warnings = [];
       const byDay = {};
       (items || []).forEach(it => { (byDay[it.day] = byDay[it.day] || []).push(it); });
       Object.keys(byDay).forEach(dayStr => {
-        const list = byDay[dayStr]
-          .map(it => ({ it, r: itemEffectiveRange(it) }))
-          .filter(x => x.r)
-          .sort((a, b) => a.r.s - b.r.s);
-        for (let i = 0; i < list.length - 1; i++) {
-          const a = list[i], b = list[i + 1];
-          const overlap = a.r.e > b.r.s;
-          if (overlap) {
-            if (!(a.r.explicit && b.r.explicit)) warnings.push({ day: Number(dayStr), a: a.it, b: b.it, type: "implied" });
-            continue;
+        computeTransitSegments(byDay[dayStr]).forEach(seg => {
+          const day = Number(dayStr);
+          if (seg.overlap) {
+            if (seg.implied) warnings.push({ day, a: seg.a, b: seg.b, type: "implied" });
+            return;
           }
-          const gap = b.r.s - a.r.e;
-          const locA = (a.it.location || "").trim(), locB = (b.it.location || "").trim();
-          if (gap < 20 && locA && locB && locA !== locB) warnings.push({ day: Number(dayStr), a: a.it, b: b.it, type: "tight", gap });
-        }
+          if (seg.tight) warnings.push({ day, a: seg.a, b: seg.b, type: "tight", gap: seg.gap });
+        });
       });
       return warnings;
+    }
+
+    // 預算狀態：行前檢查、儀表板進度條、百分比文字共用同一套門檻（≥90% 琥珀、>100% 茜紅）
+    function budgetLevel(spent, budget) {
+      const ratio = Number(spent) / Math.max(1, Number(budget));
+      return ratio > 1 ? "bad" : ratio >= 0.9 ? "warn" : "ok";
+    }
+    const BUDGET_LEVEL_STYLE = {
+      ok:   { bar: "bg-matcha", text: "text-matcha",     hint: "" },
+      warn: { bar: "bg-amber",  text: "text-amber-ink",  hint: "接近上限" },
+      bad:  { bar: "bg-akane",  text: "text-akane-ink",  hint: "已超出預算" }
+    };
+
+    // =========================================================================
+    // 今日路線（Google Maps 多點路線）與行事曆匯出（.ics）
+    // 皆為純函式，離線單檔以 toString() 共用同一份實作。
+    // =========================================================================
+    function buildDayRouteUrls(dayItems) {
+      const sorted = (dayItems || []).slice().sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
+      const stops = [];
+      sorted.forEach(it => {
+        const loc = String(it.location || "").replace(/\|/g, " ").trim();
+        if (loc && stops[stops.length - 1] !== loc) stops.push(loc);
+      });
+      if (!stops.length) return [];
+      const MAX_STOPS = 11;   // Google Maps 網址：起點 + 最多 9 個途經點 + 終點
+      const q = encodeURIComponent;
+      const makeUrl = (chunk) => {
+        let url = "https://www.google.com/maps/dir/?api=1&destination=" + q(chunk[chunk.length - 1]);
+        if (chunk.length >= 2) {
+          url += "&origin=" + q(chunk[0]);
+          if (chunk.length > 2) url += "&waypoints=" + chunk.slice(1, -1).map(q).join("%7C");
+        }
+        return url;
+      };
+      const urls = [];
+      let start = 0;
+      while (true) {
+        urls.push({ url: makeUrl(stops.slice(start, start + MAX_STOPS)), from: start + 1, to: Math.min(stops.length, start + MAX_STOPS) });
+        if (start + MAX_STOPS >= stops.length) break;
+        start += MAX_STOPS - 1;
+      }
+      return urls.map(u => ({ ...u, total: stops.length }));
+    }
+
+    function icsEscape(t) {
+      return String(t ?? "").replace(/\\/g, "\\\\").replace(/[;,]/g, (c) => "\\" + c).replace(/\r?\n/g, "\\n");
+    }
+
+    // RFC 5545：每行最多 75 個 octet（UTF-8），續行以一個空白開頭
+    function icsFold(line) {
+      const enc = new TextEncoder();
+      if (enc.encode(line).length <= 75) return line;
+      const out = [];
+      let cur = "", bytes = 0;
+      for (const ch of line) {
+        const b = enc.encode(ch).length;
+        if (bytes + b > 75) { out.push(cur); cur = " "; bytes = 1; }
+        cur += ch; bytes += b;
+      }
+      out.push(cur);
+      return out.join("\r\n");
+    }
+
+    // room: { roomId, title, startDate, items[] }；dayFilter 為 null 代表整趟行程
+    // 行程時間不帶時區（floating time），匯入後會顯示成當地時鐘上輸入的時間。
+    // 回傳 null 代表缺少有效的出發日期或沒有可匯出的行程。
+    function buildIcsCalendar(room, dayFilter = null) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(room.startDate || ""));
+      if (!m) return null;
+      const base = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      const p2 = (n) => String(n).padStart(2, "0");
+      const dateOf = (dayNum, plusDays = 0) => {
+        const d = new Date(base + (Number(dayNum) - 1 + plusDays) * 86400000);
+        return `${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}`;
+      };
+      const stamp = (() => {
+        const n = new Date();
+        return `${n.getUTCFullYear()}${p2(n.getUTCMonth() + 1)}${p2(n.getUTCDate())}T${p2(n.getUTCHours())}${p2(n.getUTCMinutes())}${p2(n.getUTCSeconds())}Z`;
+      })();
+      const items = (room.items || [])
+        .filter(it => dayFilter === null || Number(it.day) === Number(dayFilter))
+        .sort((a, b) => (Number(a.day) - Number(b.day)) || ((timeToMinutes(a.startTime) ?? -1) - (timeToMinutes(b.startTime) ?? -1)));
+      if (!items.length) return null;
+
+      const lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TabiNote//Travel Planner//ZH", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "X-WR-CALNAME:" + icsEscape(room.title || "旅行手帳")
+      ];
+      const catLabel = { hotel: "住宿", transport: "交通", food: "餐飲", spot: "景點門票", shopping: "購物其他" };
+      const statusLabel = { confirmed: "已確認", pending: "待預約", onsite: "現場購票" };
+      items.forEach(it => {
+        const s0 = timeToMinutes(it.startTime);
+        const dayNum = Number(it.day) || 1;
+        lines.push("BEGIN:VEVENT");
+        lines.push(`UID:${String(it.id).replace(/[^\w.-]/g, "")}-${String(room.roomId || "room").replace(/[^\w.-]/g, "")}@tabinote`);
+        lines.push("DTSTAMP:" + stamp);
+        if (s0 === null) {
+          lines.push(`DTSTART;VALUE=DATE:${dateOf(dayNum)}`, `DTEND;VALUE=DATE:${dateOf(dayNum, 1)}`);
+        } else {
+          let e0 = timeToMinutes(it.endTime);
+          if (e0 === null || e0 === s0) e0 = s0 + (DEFAULT_DURATION_MINS[normalizeCategory(it.category)] || 60);
+          else if (e0 < s0) e0 += 1440;   // 跨午夜（例如 23:30 → 06:10）
+          const fmt = (mins) => `${dateOf(dayNum, Math.floor(mins / 1440))}T${p2(Math.floor((mins % 1440) / 60))}${p2(mins % 60)}00`;
+          lines.push("DTSTART:" + fmt(s0), "DTEND:" + fmt(e0));
+        }
+        lines.push("SUMMARY:" + icsEscape(it.title || "（未命名行程）"));
+        const loc = String(it.location || "").trim();
+        if (loc) lines.push("LOCATION:" + icsEscape(loc));
+        const desc = [];
+        desc.push(`Day ${dayNum}・${catLabel[normalizeCategory(it.category)] || "行程"}・${statusLabel[it.status] || "現場購票"}`);
+        if (it.bookingRef) desc.push("預約代號：" + it.bookingRef);
+        if (Number(it.cost) > 0) desc.push(`預估花費：${it.costCurrency || ""} ${Number(it.cost).toLocaleString("en-US")}`.replace("  ", " "));
+        if (it.notes) desc.push("備註：" + it.notes);
+        if (loc) desc.push("地圖：https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(loc));
+        lines.push("DESCRIPTION:" + icsEscape(desc.join("\n")));
+        lines.push("CATEGORIES:" + icsEscape(catLabel[normalizeCategory(it.category)] || "行程"));
+        lines.push("STATUS:" + (it.status === "pending" ? "TENTATIVE" : "CONFIRMED"));
+        lines.push("END:VEVENT");
+      });
+      lines.push("END:VCALENDAR");
+      return lines.map(icsFold).join("\r\n") + "\r\n";
+    }
+
+    // 把房間資料整理成純資料，供離線單檔與 .ics 共用
+    function toPlainItems(room) {
+      return (room.items || []).map(it => ({
+        id: it.id,
+        day: Number(it.day || 1),
+        startTime: it.startTime || "",
+        endTime: it.endTime || "",
+        title: it.title || "",
+        location: it.location || "",
+        category: normalizeCategory(it.category),
+        cost: getItemCost(it),
+        costCurrency: getItemCurrency(it, room),
+        status: it.status || "onsite",
+        bookingRef: it.bookingRef || "",
+        notes: it.notes || "",
+        checked: isItemChecked(it)
+      }));
     }
 
     function buildTripChecks(r, items, conflicts, totalBase, budgetBase) {
@@ -1202,7 +1453,7 @@
           ? { level: "bad", label: "日期核對", detail: `${outOfRange.length} 項行程的 Day 超出 1–${maxDays} 天範圍` }
           : { level: "ok", label: "日期核對", detail: `${r.startDate} 起共 ${maxDays} 天` });
       checks.push({
-        level: pct > 100 ? "bad" : pct >= 90 ? "warn" : "ok",
+        level: budgetLevel(totalBase, budgetBase),
         label: "預算控管",
         detail: `已規劃 ${formatMoney(totalBase, base)} / 預算 ${formatMoney(budgetBase, base)}（${pct}%）`
       });
@@ -1213,7 +1464,7 @@
       checks.push(overlapCount > 0
         ? { level: "bad", label: "時段衝突", detail: `${conflicts.length} 組明確重疊` + (implied.length ? `、${implied.length} 組依預設時長推算可能重疊` : "") }
         : { level: "ok", label: "時段衝突", detail: "沒有重疊" });
-      if (tight.length > 0) checks.push({ level: "warn", label: "移動緩衝", detail: `${tight.length} 處相鄰行程地點不同且間隔不足 20 分鐘` });
+      if (tight.length > 0) checks.push({ level: "warn", label: "移動緩衝", detail: `${tight.length} 處相鄰行程地點不同且間隔不足 ${TRANSIT_TIGHT_MINS} 分鐘` });
       if (emptyDays.length > 0) checks.push({ level: "warn", label: "空白天數", detail: emptyDays.map(d => `Day ${d}`).join("、") + " 尚無行程", action: `day:${emptyDays[0]}` });
       if (noLoc.length > 0) checks.push({ level: "warn", label: "地點", detail: `${noLoc.length} 項未填地點，無法產生地圖連結` });
       return checks;
@@ -1222,12 +1473,12 @@
     function renderTripChecksPanel(checks) {
       const issues = checks.filter(c => c.level !== "ok").length;
       const icon = { ok: "✓", warn: "⚠️", bad: "✗" };
-      const color = { ok: "text-matcha", warn: "text-amber", bad: "text-akane" };
+      const color = { ok: "text-matcha", warn: "text-amber-ink", bad: "text-akane-ink" };
       return `
         <details id="trip-checks" class="p-4 rounded-2xl bg-ivory border border-sand shadow-editorial" ${(!state.checksCollapsed && issues > 0) || (!state.checksCollapsed && false) ? "open" : ""}>
           <summary class="cursor-pointer text-xs font-bold text-sumi flex items-center justify-between gap-2">
             <span>🧭 行前檢查</span>
-            <span class="${issues > 0 ? "text-akane" : "text-matcha"} font-medium">${issues > 0 ? `${issues} 項需注意` : "全部通過"}</span>
+            <span class="${issues > 0 ? "text-akane-ink" : "text-matcha"} font-medium">${issues > 0 ? `${issues} 項需注意` : "全部通過"}</span>
           </summary>
           <div class="mt-3 space-y-2">
             ${checks.map(c => `
@@ -2288,10 +2539,52 @@
     // =========================================================================
     // 12. ADAPTIVE MODALS (Bottom Sheet on Mobile, Centered Dialog on Tablet/Desktop)
     // =========================================================================
+    // =========================================================================
+    // 彈窗無障礙：role="dialog"、焦點移入／循環／還原、背景 inert
+    // =========================================================================
+    const FOCUSABLE_SELECTOR = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    let dialogOpener = null;
+    let dialogSeq = 0;
+
+    function setBackgroundInert(on) {
+      const app = document.getElementById("app");
+      if (!app) return;
+      try { app.inert = on; } catch {}
+      if (on) app.setAttribute("aria-hidden", "true"); else app.removeAttribute("aria-hidden");
+    }
+
+    function activateDialog(panelEl) {
+      if (!panelEl) return;
+      if (!dialogOpener) dialogOpener = document.activeElement;   // 彈窗內再開彈窗時，不覆蓋最初的觸發元素
+      panelEl.setAttribute("role", "dialog");
+      panelEl.setAttribute("aria-modal", "true");
+      panelEl.setAttribute("tabindex", "-1");
+      const heading = panelEl.querySelector("h1,h2,h3");
+      if (heading) {
+        if (!heading.id) heading.id = `dialog-title-${++dialogSeq}`;
+        panelEl.setAttribute("aria-labelledby", heading.id);
+      }
+      setBackgroundInert(true);
+      try { panelEl.focus({ preventScroll: true }); } catch {}
+    }
+
+    function deactivateDialogIfNoneOpen() {
+      const modalOpen = !document.getElementById("modal-root").classList.contains("hidden");
+      const sheetOpen = !document.getElementById("sheet-root").classList.contains("hidden");
+      if (modalOpen || sheetOpen) return;
+      setBackgroundInert(false);
+      const opener = dialogOpener;
+      dialogOpener = null;
+      if (opener && document.contains(opener) && typeof opener.focus === "function") {
+        try { opener.focus({ preventScroll: true }); } catch {}
+      }
+    }
+
     function closeModal() {
       const root = document.getElementById("modal-root");
       root.classList.add("hidden");
       root.innerHTML = "";
+      deactivateDialogIfNoneOpen();
     }
 
     function openModal(htmlContent, maxWidthClass = "max-w-2xl") {
@@ -2308,6 +2601,7 @@
       `;
       root.classList.remove("hidden");
       document.getElementById("modal-backdrop").addEventListener("click", closeModal);
+      activateDialog(root.querySelector("#modal-backdrop > div"));
     }
 
     function openConfirmModal(title, message, confirmLabel, onConfirm) {
@@ -2339,10 +2633,10 @@
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
-            <span class="text-[11px] font-mono uppercase tracking-wider text-akane font-medium">Create Travel Room</span>
+            <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">Create Travel Room</span>
             <h3 class="font-serif text-lg font-bold">建立全新旅行行程房間</h3>
           </div>
-          <button id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+          <button aria-label="關閉" id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <form id="create-room-form" class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
           <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2">
@@ -2350,19 +2644,19 @@
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="tokyo" checked class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🗼 東京 5天4夜<div class="text-[10px] text-stone font-mono mt-0.5">JPY 日圓</div></div>
+                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🗼 東京 5天4夜<div class="text-xs text-stone font-mono mt-0.5">JPY 日圓</div></div>
               </label>
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="seoul" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🏯 首爾 4天3夜<div class="text-[10px] text-stone font-mono mt-0.5">KRW 韓元</div></div>
+                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🏯 首爾 4天3夜<div class="text-xs text-stone font-mono mt-0.5">KRW 韓元</div></div>
               </label>
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="bangkok" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌴 曼谷 5天4夜<div class="text-[10px] text-stone font-mono mt-0.5">THB 泰銖</div></div>
+                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌴 曼谷 5天4夜<div class="text-xs text-stone font-mono mt-0.5">THB 泰銖</div></div>
               </label>
               <label class="cursor-pointer">
                 <input type="radio" name="template" value="blank" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌍 空白自訂<div class="text-[10px] text-stone font-mono mt-0.5">全球通用</div></div>
+                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌍 空白自訂<div class="text-xs text-stone font-mono mt-0.5">全球通用</div></div>
               </label>
             </div>
           </div>
@@ -2402,7 +2696,7 @@
                 <label class="text-xs font-medium text-sumi">
                   匯率設定 (1 <span id="cr-lbl-cur" class="font-mono font-bold">JPY</span> → <span id="cr-lbl-base" class="font-mono font-bold">TWD</span>)
                 </label>
-                <span id="cr-rate-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">查詢線上匯率中…</span>
+                <span id="cr-rate-badge" class="text-xs px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">查詢線上匯率中…</span>
               </div>
               <div class="flex flex-col sm:flex-row gap-2">
                 <input id="cr-rate" name="exchangeRate" type="number" step="0.00001" min="0.00001" required value="0.215" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-ivory text-sm font-mono" />
@@ -2433,17 +2727,17 @@
         document.getElementById("cr-lbl-cur").textContent = f;
         document.getElementById("cr-lbl-base").textContent = t;
         badgeEl.textContent = "查詢中…";
-        badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber/15 border border-amber/30 text-amber";
+        badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-amber/15 border border-amber/30 text-amber-ink";
         try {
           const res = await fetchLiveExchangeRate(f, t, force);
           rateEl.value = res.rate;
           currentRateSource = `即時線上匯率 (${res.source})`;
           currentRateUpdatedAt = res.updatedAt;
           badgeEl.textContent = `✓ 即時線上匯率 (${new Date(res.updatedAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })})`;
-          badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-matcha/15 border border-matcha/30 text-matcha font-medium";
+          badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-matcha/15 border border-matcha/30 text-matcha font-medium";
         } catch {
           badgeEl.textContent = "離線參考值（可手動輸入）";
-          badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-paper border border-sand text-stone";
+          badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-paper border border-sand text-stone";
         }
       }
 
@@ -2471,7 +2765,7 @@
       rateEl.oninput = () => {
         currentRateSource = "手動自訂";
         badgeEl.textContent = "手動自訂匯率";
-        badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-indigo/10 border border-indigo/25 text-indigo";
+        badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-indigo/10 border border-indigo/25 text-indigo";
       };
       document.getElementById("cr-fetch-btn").onclick = () => doFetchCreateRate(true);
       document.getElementById("m-close").onclick = closeModal;
@@ -2518,9 +2812,9 @@
               <h3 class="font-serif text-lg font-bold">⚙️ 房間設定</h3>
               <span class="font-mono text-xs px-2 py-0.5 rounded bg-paper border border-sand font-bold">${escapeHtml(state.roomId)}</span>
             </div>
-            ${!owner ? `<div class="mt-1 text-xs text-amber font-medium">🔒 僅主控者可修改房間設定（目前為檢視狀態）</div>` : `<div class="mt-0.5 text-xs text-stone">修改後將即時同步至所有旅伴畫面</div>`}
+            ${!owner ? `<div class="mt-1 text-xs text-amber-ink font-medium">🔒 僅主控者可修改房間設定（目前為檢視狀態）</div>` : `<div class="mt-0.5 text-xs text-stone">修改後將即時同步至所有旅伴畫面</div>`}
           </div>
-          <button id="rs-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+          <button aria-label="關閉" id="rs-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
 
         <form id="room-settings-form" class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
@@ -2559,7 +2853,7 @@
                 <label class="text-xs font-medium text-sumi">
                   匯率設定 (1 <span id="rs-lbl-cur" class="font-mono font-bold">${cur}</span> → <span id="rs-lbl-base" class="font-mono font-bold">${base}</span>)
                 </label>
-                <span id="rs-rate-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">
+                <span id="rs-rate-badge" class="text-xs px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">
                   ${escapeHtml(currentRateSource)}${currentRateUpdatedAt ? ` · ${new Date(currentRateUpdatedAt).toLocaleDateString("zh-TW")}` : ""}
                 </span>
               </div>
@@ -2589,7 +2883,7 @@
             </div>
 
             <div class="mt-4 p-4 rounded-xl bg-akane/5 border border-akane/30 space-y-3">
-              <div class="text-xs font-bold text-akane">⚠️ 危險區域：刪除整個行程房間</div>
+              <div class="text-xs font-bold text-akane-ink">⚠️ 危險區域：刪除整個行程房間</div>
               <p class="text-xs text-stone">刪除後所有行程、原始文件與成員紀錄將永久清除。請輸入房間代碼 <strong class="font-mono text-sumi">${escapeHtml(state.roomId)}</strong> 以確認：</p>
               <div class="flex flex-col sm:flex-row gap-2">
                 <input id="rs-del-code" placeholder="輸入 ${escapeHtml(state.roomId)}" class="w-full sm:flex-1 min-w-0 px-3 py-2 rounded-xl border border-akane/35 bg-white text-xs font-mono uppercase" />
@@ -2618,18 +2912,18 @@
           document.getElementById("rs-lbl-cur").textContent = f;
           document.getElementById("rs-lbl-base").textContent = t;
           badgeEl.textContent = "查詢最新線上匯率中…";
-          badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber/15 border border-amber/30 text-amber";
+          badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-amber/15 border border-amber/30 text-amber-ink";
           try {
             const res = await fetchLiveExchangeRate(f, t, force);
             rateEl.value = res.rate;
             currentRateSource = `即時線上匯率 (${res.source})`;
             currentRateUpdatedAt = res.updatedAt;
             badgeEl.textContent = `✓ 即時線上匯率 (${new Date(res.updatedAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })})`;
-            badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-matcha/15 border border-matcha/30 text-matcha font-medium";
+            badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-matcha/15 border border-matcha/30 text-matcha font-medium";
           } catch (err) {
             showToast(err.message, "error");
             badgeEl.textContent = "查詢失敗，請手動輸入";
-            badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-akane/10 border border-akane/30 text-akane";
+            badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-akane/10 border border-akane/30 text-akane-ink";
           }
         }
 
@@ -2638,7 +2932,7 @@
         rateEl.oninput = () => {
           currentRateSource = "手動自訂";
           badgeEl.textContent = "手動自訂匯率";
-          badgeEl.className = "text-[11px] px-2 py-0.5 rounded-full bg-indigo/10 border border-indigo/25 text-indigo";
+          badgeEl.className = "text-xs px-2 py-0.5 rounded-full bg-indigo/10 border border-indigo/25 text-indigo";
         };
         document.getElementById("rs-fetch-btn").onclick = () => doFetchSettingsRate(true);
 
@@ -2744,9 +3038,9 @@
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div class="min-w-0">
             <h3 class="font-serif text-lg font-bold">${isEdit ? "編輯行程項目" : "新增行程項目"}</h3>
-            ${!isOwner() ? `<div class="text-[11px] text-indigo mt-0.5 truncate">📅 您獲授權可編輯：${escapeHtml(formatAllowedDaysSummary(allowedDays, state.room.startDate))}</div>` : ""}
+            ${!isOwner() ? `<div class="text-xs text-indigo mt-0.5 truncate">📅 您獲授權可編輯：${escapeHtml(formatAllowedDaysSummary(allowedDays, state.room.startDate))}</div>` : ""}
           </div>
-          <button id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone shrink-0">✕</button>
+          <button aria-label="關閉" id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone shrink-0">✕</button>
         </div>
         <form id="item-form" class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -2796,7 +3090,7 @@
           <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <label class="text-xs font-medium text-sumi">預估花費與獨立幣別（可單獨指定台幣／外幣）</label>
-              <div id="item-quick-cur-wrap" class="flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+              <div id="item-quick-cur-wrap" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
             </div>
             <div class="flex flex-col sm:flex-row gap-2">
               <select id="item-cur" name="costCurrency" data-fav-currency-select="1" data-prev-val="${escapeHtml(data.costCurrency)}" class="w-full sm:w-48 min-w-0 px-2.5 py-2.5 rounded-xl border border-sand bg-ivory text-xs font-medium">
@@ -2804,7 +3098,7 @@
               </select>
               <input id="item-cost" name="cost" type="number" min="0" step="any" value="${data.cost}" class="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-mono font-bold" />
             </div>
-            <div id="item-twd-preview" class="text-[11px] font-mono text-indigo text-right"></div>
+            <div id="item-twd-preview" class="text-xs font-mono text-indigo text-right"></div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2824,7 +3118,7 @@
           </div>
 
           <div class="pt-3 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 border-t border-sand">
-            ${isEdit ? `<button type="button" id="item-del-btn" class="w-full sm:w-auto px-3.5 py-2.5 rounded-xl text-akane hover:bg-akane/10 text-sm font-medium text-center">刪除此行程</button>` : `<div class="hidden sm:block"></div>`}
+            ${isEdit ? `<button type="button" id="item-del-btn" class="w-full sm:w-auto px-3.5 py-2.5 rounded-xl text-akane-ink hover:bg-akane/10 text-sm font-medium text-center">刪除此行程</button>` : `<div class="hidden sm:block"></div>`}
             <div class="flex flex-col-reverse sm:flex-row gap-2">
               <button type="button" id="m-cancel" class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-sand text-sm font-medium hover:bg-paper">取消</button>
               <button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90">${isEdit ? "儲存變更" : "新增行程"}</button>
@@ -2980,10 +3274,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
-            <span class="text-[11px] font-mono uppercase tracking-wider text-akane font-medium">AgentBase 多幣別智慧解析引擎</span>
+            <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">AgentBase 多幣別智慧解析引擎</span>
             <h3 class="font-serif text-lg font-bold">✨ AI 智慧匯入筆記與結構化格式</h3>
           </div>
-          <button id="imp-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+          <button aria-label="關閉" id="imp-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <div id="imp-body" class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
           ${!isOwner() ? `
@@ -2995,7 +3289,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <input id="imp-title" value="AI 智慧匯入行前筆記" placeholder="文件標題（將存檔於主控校對後台）" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-washi/60 text-sm" />
             <div class="flex items-center justify-between sm:justify-end gap-2">
               <div class="flex items-center gap-1.5">
-                <span class="text-[11px] text-stone whitespace-nowrap">未標幣別預設：</span>
+                <span class="text-xs text-stone whitespace-nowrap">未標幣別預設：</span>
                 <select id="imp-default-cur" data-fav-currency-select="1" data-prev-val="TWD" data-compact="1" class="px-2.5 py-2 rounded-xl border border-sand bg-washi text-xs font-medium">
                   ${buildFavoriteCurrencyOptionsHtml("TWD", true, true)}
                 </select>
@@ -3077,9 +3371,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="text-sm font-bold text-sumi">
-                  解析完成：共 ${parsed.length} 筆（可匯入 <span class="text-matcha">${permittedItems.length}</span> 筆${skippedItems.length ? `，鎖定日期略過 <span class="text-akane">${skippedItems.length}</span> 筆` : ""}）
+                  解析完成：共 ${parsed.length} 筆（可匯入 <span class="text-matcha">${permittedItems.length}</span> 筆${skippedItems.length ? `，鎖定日期略過 <span class="text-akane-ink">${skippedItems.length}</span> 筆` : ""}）
                 </div>
-                <button type="button" id="imp-manage-cur" class="px-2.5 py-1 rounded-lg border border-sand bg-washi hover:bg-paper text-[11px] font-medium text-indigo transition">
+                <button type="button" id="imp-manage-cur" class="px-2.5 py-1 rounded-lg border border-sand bg-washi hover:bg-paper text-xs font-medium text-indigo transition">
                   ⚙️ 管理常用幣別
                 </button>
               </div>
@@ -3107,7 +3401,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                         <div class="shrink-0">
                           ${ok
                             ? `<span class="px-2 py-0.5 rounded-full bg-matcha/15 text-matcha border border-matcha/30 font-medium">✓ 可匯入</span>`
-                            : `<span class="px-2 py-0.5 rounded-full bg-akane/10 text-akane border border-akane/30 font-medium">🔒 日期已鎖定</span>`
+                            : `<span class="px-2 py-0.5 rounded-full bg-akane/10 text-akane-ink border border-akane/30 font-medium">🔒 日期已鎖定</span>`
                           }
                         </div>
                       </div>
@@ -3115,13 +3409,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                       <!-- Inline Currency & Cost Editor for each imported item -->
                       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1.5 border-t border-sand/60">
                         <div class="flex items-center gap-1.5">
-                          <span class="text-[11px] text-stone shrink-0">預估花費：</span>
+                          <span class="text-xs text-stone shrink-0">預估花費：</span>
                           <select data-pidx="${idx}" data-fav-currency-select="1" data-prev-val="${escapeHtml(it.costCurrency)}" data-compact="1" class="imp-row-cur px-2 py-1 rounded-lg border border-sand bg-washi text-xs font-medium">
                             ${buildFavoriteCurrencyOptionsHtml(it.costCurrency, true, true)}
                           </select>
                           <input data-pidx="${idx}" type="number" min="0" step="any" value="${it.cost}" class="imp-row-cost flex-1 sm:w-28 min-w-0 px-2.5 py-1 rounded-lg border border-sand bg-washi font-mono text-xs font-bold" />
                         </div>
-                        <div class="font-mono text-[11px] text-stone text-right">
+                        <div class="font-mono text-xs text-stone text-right">
                           ${it.cost > 0 && it.costCurrency !== baseCur ? `≈ ${formatMoney(inBase, baseCur)}` : (it.cost > 0 ? `本位幣 ${formatMoney(it.cost, baseCur)}` : "")}
                         </div>
                       </div>
@@ -3239,11 +3533,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <div class="flex flex-wrap items-center gap-2 text-xs">
                   <span class="font-mono font-bold text-indigo bg-indigo/10 px-2 py-0.5 rounded">Day ${item.day} · ${di.short}</span>
                   <span class="font-mono text-stone">${item.startTime} – ${item.endTime}</span>
-                  <span class="px-2 py-0.5 rounded border text-[11px] ${cat.badge}">${cat.icon} ${cat.label}</span>
+                  <span class="px-2 py-0.5 rounded border text-xs ${cat.badge}">${cat.icon} ${cat.label}</span>
                 </div>
                 <h3 class="mt-2 font-serif text-xl font-bold text-sumi leading-snug break-words">${escapeHtml(item.title)}</h3>
               </div>
-              <button id="sh-close" class="p-2 rounded-full bg-paper text-stone hover:text-sumi shrink-0">✕</button>
+              <button aria-label="關閉" id="sh-close" class="p-2 rounded-full bg-paper text-stone hover:text-sumi shrink-0">✕</button>
             </div>
 
             <div class="mt-4 space-y-3 text-sm bg-ivory p-4 rounded-2xl border border-sand">
@@ -3296,7 +3590,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 ✏️ 編輯此行程詳細資料（含修改幣別）
               </button>
             ` : `
-              <div class="mt-3 mb-2 text-center text-[11px] text-stone">🔒 ${getMyRole() === "viewer" ? "僅限檢視模式" : `Day ${item.day} 已被主控者鎖定編輯`}：打卡將安全儲存於本機瀏覽器</div>
+              <div class="mt-3 mb-2 text-center text-xs text-stone">🔒 ${getMyRole() === "viewer" ? "僅限檢視模式" : `Day ${item.day} 已被主控者鎖定編輯`}：打卡將安全儲存於本機瀏覽器</div>
             `}
           </div>
         </div>
@@ -3308,6 +3602,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         if (backdrop) backdrop.style.opacity = "1";
         if (panel) panel.style.transform = "translateY(0)";
       });
+      activateDialog(root.querySelector(".bottom-sheet-panel"));
 
       document.getElementById("sheet-backdrop").onclick = closeBottomSheet;
       document.getElementById("sh-close").onclick = closeBottomSheet;
@@ -3416,6 +3711,51 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       a.remove();
       URL.revokeObjectURL(url);
       showToast("💾 已匯出完整行程 JSON 備份檔", "success");
+    }
+
+    function downloadTextFile(filename, mime, text) {
+      const blob = new Blob([text], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // 匯出行事曆（.ics）：dayNum 為 null 代表整趟行程
+    function exportRoomIcs(room, dayNum = null) {
+      if (!room) return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(room.startDate || ""))) {
+        return showToast("請先在房間設定填入出發日期，才能匯出行事曆", "warn");
+      }
+      const ics = buildIcsCalendar({ roomId: state.roomId, title: room.title, startDate: room.startDate, items: toPlainItems(room) }, dayNum);
+      if (!ics) return showToast(dayNum === null ? "目前沒有可匯出的行程" : `Day ${dayNum} 沒有可匯出的行程`, "warn");
+      const safeTitle = (room.title || "TabiNote").replace(/[\\/:*?"<>|\s]+/g, "_");
+      downloadTextFile(`TabiNote_${safeTitle}_${dayNum === null ? "全行程" : "Day" + dayNum}.ics`, "text/calendar;charset=utf-8", ics);
+      showToast(`📅 已產生${dayNum === null ? "整趟行程" : ` Day ${dayNum} `}行事曆檔，開啟後即可加入手機行事曆`, "success");
+    }
+
+    const canNativeShare = () => typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+    // 系統分享選單（手機）；不支援時退回複製
+    async function shareRoomInvite(kind = "collab") {
+      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}${kind === "mobile" ? "&mode=mobile" : ""}`;
+      const title = state.room?.title || "旅行手帳";
+      const text = kind === "mobile"
+        ? `「${title}」手機旅伴連結\n邀請碼：${state.roomId}`
+        : `邀請你一起規劃「${title}」\n邀請碼：${state.roomId}`;
+      if (canNativeShare()) {
+        try {
+          await navigator.share({ title, text, url });
+        } catch (err) {
+          if (err && err.name !== "AbortError") copyToClipboard(`${text}\n${url}`, "分享失敗，已改為複製邀請內容");
+        }
+        return;
+      }
+      copyToClipboard(`${text}\n${url}`, "此瀏覽器不支援系統分享，已複製邀請內容");
     }
 
     function triggerImportRoomJsonBackup() {
@@ -3798,26 +4138,23 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         exchangeRate: rate,
         rateSource: room.rateSource || "下載時匯率快照",
         exportedAt: new Date().toLocaleString("zh-TW", { hour12: false }),
-        items: (room.items || []).map(it => ({
-          id: it.id,
-          day: Number(it.day || 1),
-          startTime: it.startTime || "",
-          endTime: it.endTime || "",
-          title: it.title || "",
-          location: it.location || "",
-          category: normalizeCategory(it.category),
-          cost: getItemCost(it),
-          costCurrency: getItemCurrency(it, room),
-          status: it.status || "onsite",
-          bookingRef: it.bookingRef || "",
-          notes: it.notes || "",
-          checked: isItemChecked(it)
-        })),
+        items: toPlainItems(room),
         currencies: CURRENCIES,
         ratesToTwd: snapshotRatesToTwd
       };
 
       const safeJson = safeJsonForScript(payload);
+
+      // 與線上版共用的純函式（移動區間、今日路線、.ics），原封不動帶進離線單檔，避免兩邊邏輯分岔
+      const sharedHelpersJs = [
+        `const DEFAULT_DURATION_MINS = ${safeJsonForScript(DEFAULT_DURATION_MINS)};`,
+        `const TRANSIT_TIGHT_MINS = ${TRANSIT_TIGHT_MINS};`,
+        `const TRANSIT_FREE_MINS = ${TRANSIT_FREE_MINS};`,
+        `const TRANSIT_MODE_RULES = ${safeJsonForScript(TRANSIT_MODE_RULES)};`,
+        `const CATEGORY_META = ${safeJsonForScript(Object.fromEntries(Object.entries(CATEGORY_META).map(([k, v]) => [k, { label: v.label, icon: v.icon }])))};`,
+        timeToMinutes, normalizeCategory, itemEffectiveRange, inferTransitMode, transitBetween,
+        computeTransitSegments, formatTransitMins, describeTransit, buildDayRouteUrls, icsEscape, icsFold, buildIcsCalendar
+      ].map(x => (typeof x === "function" ? x.toString() : x)).join("\n");
 
       return `<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -3836,11 +4173,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       --paper: #F3EDE2;
       --sand: #E8E1D5;
       --sumi: #2C2A29;
-      --stone: #78716C;
+      --stone: #5F5852;
       --akane: #C85A32;
       --matcha: #3D6B5E;
       --indigo: #3A546D;
       --amber: #C68B3C;
+      --akane-ink: #A8441F;
+      --amber-ink: #8F5F12;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
@@ -3865,15 +4204,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     .wrap { max-width: 640px; margin: 0 auto; }
     main { max-width: 640px; margin: 0 auto; padding: 14px max(14px, env(safe-area-inset-right, 0px)) 28px max(14px, env(safe-area-inset-left, 0px)); }
     .hdr-title { font-size: 17px; font-weight: 800; margin: 0; line-height: 1.3; }
-    .hdr-meta { font-size: 11px; color: var(--stone); margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .pill-offline { background: rgba(61,107,94,0.12); color: var(--matcha); border: 1px solid rgba(61,107,94,0.28); padding: 1px 7px; border-radius: 999px; font-weight: 700; font-size: 10px; }
+    .hdr-meta { font-size: 12px; color: var(--stone); margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pill-offline { background: rgba(61,107,94,0.12); color: var(--matcha); border: 1px solid rgba(61,107,94,0.28); padding: 1px 7px; border-radius: 999px; font-weight: 700; font-size: 12px; }
     .tabs {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
       padding: 6px; background: var(--paper); border: 1px solid var(--sand); border-radius: 16px;
       margin-bottom: 14px;
     }
     .tab-btn {
-      border: 0; background: transparent; color: var(--stone); font-size: 11.5px; font-weight: 700;
+      border: 0; background: transparent; color: var(--stone); font-size: 13px; font-weight: 700;
       padding: 9px 4px; border-radius: 12px; cursor: pointer; line-height: 1.35;
     }
     .tab-btn.active { background: var(--ivory); color: var(--sumi); box-shadow: 0 2px 8px rgba(44,42,41,0.08); }
@@ -3881,10 +4220,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     .days-row::-webkit-scrollbar { display: none; }
     .day-btn {
       flex-shrink: 0; padding: 9px 14px; border-radius: 14px; border: 1px solid var(--sand);
-      background: var(--ivory); color: var(--sumi); font-size: 12px; font-weight: 700; cursor: pointer;
+      background: var(--ivory); color: var(--sumi); font-size: 14px; font-weight: 700; cursor: pointer;
     }
     .day-btn.active { background: var(--akane); color: #fff; border-color: var(--akane); }
-    .day-sub { display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 0 4px 8px; }
+    .day-sub { display: flex; justify-content: space-between; align-items: center; font-size: 14px; padding: 0 4px 8px; }
     .card {
       background: var(--ivory); border: 1px solid var(--sand); border-radius: 16px;
       padding: 14px; margin-bottom: 10px; box-shadow: 0 4px 16px -4px rgba(44,42,41,0.06);
@@ -3892,15 +4231,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
     .card.checked { border-color: rgba(200,90,50,0.4); background: rgba(200,90,50,0.03); }
     .card-body { flex: 1; min-width: 0; cursor: pointer; }
-    .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+    .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
     .time-txt { font-weight: 700; color: var(--indigo); }
-    .badge { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--sand); background: var(--paper); font-size: 10.5px; }
-    .item-title { margin: 6px 0 0; font-size: 15.5px; font-weight: 800; line-height: 1.35; word-break: break-word; }
+    .badge { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--sand); background: var(--paper); font-size: 12px; }
+    .item-title { margin: 6px 0 0; font-size: 17px; font-weight: 800; line-height: 1.35; word-break: break-word; }
     .item-title.done { text-decoration: line-through; color: var(--stone); }
-    .item-loc { margin-top: 3px; font-size: 11.5px; color: var(--stone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item-loc { display: block; margin-top: 3px; font-size: 13.5px; color: var(--indigo); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .stamp-btn {
       flex-shrink: 0; width: 48px; height: 48px; border-radius: 999px; cursor: pointer;
-      display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
       background: transparent; border: 2px dashed var(--sand); color: var(--stone);
     }
     .stamp-btn.stamped {
@@ -3919,7 +4258,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
     .btn {
       border: 1px solid var(--sand); background: var(--ivory); color: var(--sumi);
-      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+      padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer;
       text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
     }
     .btn-primary { background: var(--indigo); border-color: var(--indigo); color: #fff; }
@@ -3932,8 +4271,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       background: var(--washi); color: var(--sumi); font-size: 16px; font-weight: 700;
     }
     .quick-row { display: flex; gap: 8px; margin-top: 12px; }
-    .quick-row button { flex: 1; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--sand); background: var(--washi); font-weight: 700; font-size: 12px; cursor: pointer; }
-    .empty { background: var(--ivory); border: 1px dashed var(--sand); border-radius: 18px; padding: 34px 16px; text-align: center; color: var(--stone); font-size: 13px; }
+    .quick-row button { flex: 1; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--sand); background: var(--washi); font-weight: 700; font-size: 14px; cursor: pointer; }
+    .empty { background: var(--ivory); border: 1px dashed var(--sand); border-radius: 18px; padding: 34px 16px; text-align: center; color: var(--stone); font-size: 15px; }
     .sheet-bg {
       position: fixed; inset: 0; z-index: 60; background: rgba(44,42,41,0.52);
       display: none; align-items: flex-end; justify-content: center;
@@ -3944,17 +4283,39 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       border-radius: 24px 24px 0 0; padding: 18px 20px calc(24px + env(safe-area-inset-bottom, 0px)); max-height: 88dvh; overflow-y: auto;
     }
     .sheet-handle { width: 40px; height: 5px; background: var(--sand); border-radius: 999px; margin: 0 auto 14px; }
-    .detail-box { background: var(--ivory); border: 1px solid var(--sand); border-radius: 14px; padding: 12px 14px; margin-top: 14px; font-size: 13px; }
+    .detail-box { background: var(--ivory); border: 1px solid var(--sand); border-radius: 14px; padding: 12px 14px; margin-top: 14px; font-size: 14px; }
     .detail-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; }
+    :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+    button { font-family: inherit; }
+    .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tools .btn { flex: 1; min-width: 7.5rem; padding: 11px 12px; font-size: 14px; }
+    .tl-list { list-style: none; margin: 0; padding: 0; }
+    .tl-row { display: grid; grid-template-columns: 3.1rem 1.25rem minmax(0, 1fr); column-gap: 8px; }
+    .tl-time { padding-top: 14px; text-align: right; line-height: 1.15; }
+    .tl-time .t1 { font-size: 14px; font-weight: 700; color: var(--indigo); }
+    .tl-time .t2 { font-size: 12px; color: var(--stone); margin-top: 2px; }
+    .tl-rail { position: relative; }
+    .tl-rail::before { content: ''; position: absolute; left: 50%; width: 2px; margin-left: -1px; top: 0; bottom: 0; background: var(--sand); }
+    .tl-row.is-first .tl-rail::before { top: 23px; }
+    .tl-row.is-last .tl-rail::before { bottom: auto; height: 23px; }
+    .tl-row.is-first.is-last .tl-rail::before { display: none; }
+    .tl-dot { position: absolute; left: 50%; top: 16px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 999px; background: var(--ivory); border: 2px solid var(--indigo); z-index: 1; }
+    .tl-dot.is-done { background: var(--akane); border-color: var(--akane); }
+    .tl-body { padding-bottom: 10px; min-width: 0; }
+    .tl-body .card { margin-bottom: 0; padding: 13px; }
+    .tr-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--sand); font-size: 12px; background: var(--paper); color: var(--stone); }
+    .tr-free { background: var(--washi); border-style: dashed; }
+    .tr-tight { background: rgba(198,139,60,0.15); border-color: rgba(198,139,60,0.45); color: var(--amber-ink); font-weight: 600; }
+    .tr-overlap { background: rgba(200,90,50,0.10); border-color: rgba(200,90,50,0.35); color: var(--akane-ink); font-weight: 600; }
     .toast {
       position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 90;
       background: var(--sumi); color: var(--washi); padding: 10px 16px; border-radius: 12px;
-      font-size: 12.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.18); display: none;
+      font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.18); display: none;
     }
   </style>
 </head>
 <body>
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <header>
     <div class="wrap">
       <h1 id="hdr-title" class="hdr-title serif"></h1>
@@ -3962,10 +4323,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     </div>
   </header>
   <main id="root"></main>
-  <div id="sheet-bg" class="sheet-bg"><div id="sheet" class="sheet"></div></div>
+  <div id="sheet-bg" class="sheet-bg"><div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="行程詳情" tabindex="-1"></div></div>
 
   <script>
     const DATA = ${safeJson};
+    ${sharedHelpersJs}
     const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
     const CAT_META = {
       hotel: { label: "住宿", icon: "🏨" },
@@ -4069,24 +4431,59 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
             <h3 class="serif" style="margin:8px 0 0;font-size:19px;word-break:break-word;">\${esc(item.title)}</h3>
           </div>
-          <button class="btn" onclick="closeSheet()">✕</button>
+          <button class="btn" id="sheet-close" aria-label="關閉" onclick="closeSheet()">✕</button>
         </div>
         <div class="detail-box">
           \${Number(item.cost) > 0 ? \`<div class="detail-row"><span style="color:var(--stone);">預估花費</span><span class="mono" style="font-weight:700;">\${fmtMoney(item.cost, item.costCurrency)} \${item.costCurrency !== base ? "(≈ " + fmtMoney(inBase, base) + ")" : ""}</span></div>\` : ""}
           <div class="detail-row"><span style="color:var(--stone);">預約狀態</span><span style="font-weight:700;">\${STATUS_META[item.status] || "現場購票"}</span></div>
           \${item.bookingRef ? \`<div class="detail-row" style="align-items:center;"><span style="color:var(--stone);">預約代號</span><button class="btn mono" onclick="copyText('\${esc(item.bookingRef)}','已複製代號 \${esc(item.bookingRef)}')">\${esc(item.bookingRef)} · 複製</button></div>\` : ""}
-          \${item.location ? \`<div style="border-top:1px solid var(--sand);margin-top:8px;padding-top:8px;"><div style="font-size:11px;color:var(--stone);">地點 / 地址</div><div style="margin-top:2px;word-break:break-word;">\${esc(item.location)}</div></div>\` : ""}
-          \${item.notes ? \`<div style="border-top:1px solid var(--sand);margin-top:8px;padding-top:8px;"><div style="font-size:11px;color:var(--stone);">旅伴備註</div><div style="margin-top:2px;line-height:1.55;word-break:break-word;">\${esc(item.notes)}</div></div>\` : ""}
+          \${item.location ? \`<div style="border-top:1px solid var(--sand);margin-top:8px;padding-top:8px;"><div style="font-size:12px;color:var(--stone);">地點 / 地址</div><div style="margin-top:2px;word-break:break-word;">\${esc(item.location)}</div></div>\` : ""}
+          \${item.notes ? \`<div style="border-top:1px solid var(--sand);margin-top:8px;padding-top:8px;"><div style="font-size:12px;color:var(--stone);">旅伴備註</div><div style="margin-top:2px;line-height:1.55;word-break:break-word;">\${esc(item.notes)}</div></div>\` : ""}
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;">
           <a class="btn" style="padding:12px;" href="https://www.google.com/maps/search/?api=1&query=\${encodeURIComponent(item.location || item.title)}" target="_blank" rel="noopener">🗺️ Google 地圖</a>
           <button class="btn \${checked ? "" : "btn-akane"}" style="padding:12px;" onclick="closeSheet();toggleCheck('\${esc(item.id)}')">\${checked ? "取消「済」打卡" : "蓋上「済」打卡章"}</button>
         </div>
       \`;
+      sheetOpener = document.activeElement;
       bg.classList.add("open");
+      const first = document.getElementById("sheet-close") || sh;
+      first.focus();
     }
-    function closeSheet() { document.getElementById("sheet-bg").classList.remove("open"); }
+    let sheetOpener = null;
+    function closeSheet() {
+      document.getElementById("sheet-bg").classList.remove("open");
+      if (sheetOpener && typeof sheetOpener.focus === "function") { try { sheetOpener.focus(); } catch {} }
+      sheetOpener = null;
+    }
     document.getElementById("sheet-bg").onclick = (e) => { if (e.target.id === "sheet-bg") closeSheet(); };
+    document.addEventListener("keydown", (e) => {
+      const bg = document.getElementById("sheet-bg");
+      if (!bg.classList.contains("open")) return;
+      if (e.key === "Escape") { closeSheet(); return; }
+      if (e.key !== "Tab") return;
+      const f = Array.from(bg.querySelectorAll("a[href],button:not([disabled]),[tabindex]:not([tabindex='-1'])"));
+      if (!f.length) return;
+      const firstEl = f[0], lastEl = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) { e.preventDefault(); lastEl.focus(); }
+      else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); firstEl.focus(); }
+    });
+
+    function downloadIcs(day) {
+      const parts = String(DATA.startDate || "").split("-");
+      if (parts.length !== 3 || parts.some(x => Number.isNaN(Number(x)))) { showToast("尚未設定出發日期，無法匯出行事曆"); return; }
+      const ics = buildIcsCalendar(DATA, day);
+      if (!ics) { showToast("沒有可匯出的行程"); return; }
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeTitle = String(DATA.title || "TabiNote").replace(/[\\/:*?"<>|\\s]+/g, "_");
+      a.href = url;
+      a.download = "TabiNote_" + safeTitle + "_" + (day === null ? "全行程" : "Day" + day) + ".ics";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(day === null ? "已產生整趟行程行事曆檔" : "已產生 Day " + day + " 行事曆檔");
+    }
 
     async function fetchLiveConvRate() {
       const base = DATA.baseCurrency || "TWD";
@@ -4118,9 +4515,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const root = document.getElementById("root");
       const tabsHtml = \`
         <div class="tabs">
-          <button class="tab-btn \${subView === "itinerary" ? "active" : ""}" onclick="subView='itinerary';render()">🗓️ 隨身行程<br/>與「済」打卡</button>
-          <button class="tab-btn \${subView === "tickets" ? "active" : ""}" onclick="subView='tickets';render()">🎫 電子票券<br/>與憑證夾</button>
-          <button class="tab-btn \${subView === "converter" ? "active" : ""}" onclick="subView='converter';render()">💱 即時多國<br/>匯率換算</button>
+          <button class="tab-btn \${subView === "itinerary" ? "active" : ""}" aria-pressed="\${subView === "itinerary"}" onclick="subView='itinerary';render()">🗓️ 隨身行程<br/>與「済」打卡</button>
+          <button class="tab-btn \${subView === "tickets" ? "active" : ""}" aria-pressed="\${subView === "tickets"}" onclick="subView='tickets';render()">🎫 電子票券<br/>與憑證夾</button>
+          <button class="tab-btn \${subView === "converter" ? "active" : ""}" aria-pressed="\${subView === "converter"}" onclick="subView='converter';render()">💱 即時多國<br/>匯率換算</button>
         </div>
       \`;
 
@@ -4128,7 +4525,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (subView === "itinerary") {
         const daysRow = Array.from({ length: DATA.daysCount }, (_, i) => i + 1).map(d => {
           const di = dayInfo(d);
-          return \`<button class="day-btn \${activeDay === d ? "active" : ""}" onclick="activeDay=\${d};render()">Day \${d}<br/><span style="font-size:10px;opacity:0.85;">\${di.short}</span></button>\`;
+          return \`<button class="day-btn \${activeDay === d ? "active" : ""}" aria-pressed="\${activeDay === d}" onclick="activeDay=\${d};render()">Day \${d}<br/><span style="font-size:12px;opacity:0.9;">\${di.short}</span></button>\`;
         }).join("");
         const di = dayInfo(activeDay);
         const dayItems = DATA.items.filter(it => Number(it.day) === activeDay).sort((a, b) => toMins(a.startTime) - toMins(b.startTime));
@@ -4138,26 +4535,41 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <span class="serif" style="font-weight:700;">\${di.full}</span>
             <span class="mono" style="color:var(--stone);">共 \${dayItems.length} 項</span>
           </div>
-          \${dayItems.length === 0 ? \`<div class="empty">本日尚無行程安排</div>\` : dayItems.map(it => {
+          <div class="tools" role="group" aria-label="當日工具">
+            \${buildDayRouteUrls(dayItems).map(ru => \`<a class="btn btn-primary" href="\${ru.url}" target="_blank" rel="noopener">🧭 今日路線\${ru.total > 11 ? "（" + ru.from + "–" + ru.to + " / " + ru.total + " 站）" : ""}</a>\`).join("")}
+            <button type="button" class="btn" onclick="downloadIcs(activeDay)">📅 本日行事曆</button>
+            <button type="button" class="btn" onclick="downloadIcs(null)">📅 整趟行事曆</button>
+          </div>
+          \${dayItems.length === 0 ? \`<div class="empty">本日尚無行程安排</div>\` : \`<ol class="tl-list" aria-label="本日行程時間軸">\${dayItems.map((it, idx) => {
             const cat = CAT_META[it.category] || CAT_META.spot;
             const checked = isChecked(it);
             const cost = Number(it.cost || 0);
+            const isFirst = idx === 0, isLast = idx === dayItems.length - 1;
+            const tr = isLast ? null : describeTransit(transitBetween(it, dayItems[idx + 1]));
             return \`
-              <div class="card \${checked ? "checked" : ""}">
-                <div class="card-body" onclick='openSheetById(\${JSON.stringify(String(it.id)).replace(/'/g,"&#39;")})'>
-                  <div class="meta-row">
-                    <span class="mono time-txt">\${esc(it.startTime)}</span>
-                    <span class="badge">\${cat.icon} \${cat.label}</span>
-                    \${it.bookingRef ? \`<span class="badge mono" style="color:var(--indigo);font-weight:700;">#\${esc(it.bookingRef)}</span>\` : ""}
-                    \${cost > 0 ? \`<span class="badge mono">\${fmtMoney(cost, it.costCurrency)}</span>\` : ""}
+              <li class="tl-row\${isFirst ? " is-first" : ""}\${isLast ? " is-last" : ""}">
+                <div class="tl-time mono"><div class="t1">\${esc(it.startTime || "--:--")}</div>\${it.endTime ? \`<div class="t2">\${esc(it.endTime)}</div>\` : ""}</div>
+                <div class="tl-rail" aria-hidden="true"><span class="tl-dot \${checked ? "is-done" : ""}"></span></div>
+                <div class="tl-body">
+                  <div class="card \${checked ? "checked" : ""}">
+                    <div class="card-body" style="cursor:default;">
+                      <div role="button" tabindex="0" aria-label="查看「\${esc(it.title)}」詳情" style="cursor:pointer;" onclick='openSheetById(\${JSON.stringify(String(it.id)).replace(/'/g,"&#39;")})' onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
+                        <div class="meta-row">
+                          <span class="badge">\${cat.icon} \${cat.label}</span>
+                          \${it.bookingRef ? \`<span class="badge mono" style="color:var(--indigo);font-weight:700;">#\${esc(it.bookingRef)}</span>\` : ""}
+                          \${cost > 0 ? \`<span class="badge mono">\${fmtMoney(cost, it.costCurrency)}</span>\` : ""}
+                        </div>
+                        <div class="item-title serif \${checked ? "done" : ""}">\${esc(it.title)}</div>
+                      </div>
+                      \${it.location ? \`<a class="item-loc" href="https://www.google.com/maps/search/?api=1&query=\${encodeURIComponent(it.location)}" target="_blank" rel="noopener">📍 \${esc(it.location)} ↗</a>\` : ""}
+                    </div>
+                    <button type="button" class="stamp-btn \${checked ? "stamped serif" : ""}" aria-pressed="\${checked}" aria-label="\${checked ? "取消打卡" : "打卡"}：\${esc(it.title)}" onclick="toggleCheck('\${esc(it.id)}')">\${checked ? "済" : "打卡"}</button>
                   </div>
-                  <div class="item-title serif \${checked ? "done" : ""}">\${esc(it.title)}</div>
-                  \${it.location ? \`<div class="item-loc">📍 \${esc(it.location)}</div>\` : ""}
                 </div>
-                <button class="stamp-btn \${checked ? "stamped serif" : ""}" onclick="toggleCheck('\${esc(it.id)}')">\${checked ? "済" : "打卡"}</button>
-              </div>
+              </li>
+              \${tr ? \`<li class="tl-row"><div></div><div class="tl-rail" aria-hidden="true"></div><div class="tl-body"><span class="tr-pill tr-\${tr.kind}"><span aria-hidden="true">\${tr.icon}</span>\${esc(tr.text)}</span></div></li>\` : ""}
             \`;
-          }).join("")}
+          }).join("")}</ol>\`}
         \`;
       } else if (subView === "tickets") {
         const tickets = DATA.items.filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel","transport","spot"].includes(it.category))
@@ -4173,11 +4585,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   <span class="badge">\${STATUS_META[it.status] || "現場購票"}</span>
                 </div>
                 <h3 class="serif" style="margin:8px 0 4px;font-size:16px;word-break:break-word;">\${esc(it.title)}</h3>
-                <div class="mono" style="font-size:12px;color:var(--stone);">🕒 \${esc(it.startTime)} – \${esc(it.endTime)} \${it.location ? "· 📍 " + esc(it.location) : ""}</div>
+                <div class="mono" style="font-size:13px;color:var(--stone);">🕒 \${esc(it.startTime)} – \${esc(it.endTime)} \${it.location ? "· 📍 " + esc(it.location) : ""}</div>
               </div>
               <div class="ticket-bot">
                 <div>
-                  <div style="font-size:10px;color:var(--stone);">BOOKING REF</div>
+                  <div style="font-size:12px;color:var(--stone);">BOOKING REF</div>
                   <div class="mono" style="font-size:14px;font-weight:800;color:var(--indigo);">\${esc(it.bookingRef || "現場出示憑證")}</div>
                 </div>
                 <div style="display:flex;gap:6px;">
@@ -4199,21 +4611,21 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div>
                 <h3 class="serif" style="margin:0;font-size:17px;">💱 隨身匯率換算器</h3>
-                <div class="mono" style="font-size:11px;color:var(--stone);margin-top:2px;">1 \${convCur} ≈ \${convRate} \${base}（\${esc(convSource)}）</div>
+                <div class="mono" style="font-size:12px;color:var(--stone);margin-top:2px;">1 \${convCur} ≈ \${convRate} \${base}（\${esc(convSource)}）</div>
               </div>
               <button class="btn" onclick="fetchLiveConvRate()">🔄 更新匯率</button>
             </div>
             <div style="margin-top:12px;">
-              <label style="font-size:11px;color:var(--stone);display:block;margin-bottom:4px;">選擇外幣幣別</label>
+              <label style="font-size:12px;color:var(--stone);display:block;margin-bottom:4px;">選擇外幣幣別</label>
               <select class="select" onchange="convCur=this.value;convRate=Number(((DATA.ratesToTwd[convCur]||1)/(DATA.ratesToTwd[DATA.baseCurrency||'TWD']||1)).toPrecision(5));convSource='快照匯率';render()">\${curOpts}</select>
             </div>
             <div class="conv-grid">
               <div>
-                <label style="font-size:11px;color:var(--stone);display:block;margin-bottom:4px;">外幣金額 (\${convCur})</label>
+                <label style="font-size:12px;color:var(--stone);display:block;margin-bottom:4px;">外幣金額 (\${convCur})</label>
                 <input class="input mono" type="number" value="\${convAmount}" oninput="convAmount=Number(this.value||0);document.getElementById('conv-out').value=Math.round(convAmount*convRate)" />
               </div>
               <div>
-                <label style="font-size:11px;color:var(--stone);display:block;margin-bottom:4px;">折合本位幣 (\${base})</label>
+                <label style="font-size:12px;color:var(--stone);display:block;margin-bottom:4px;">折合本位幣 (\${base})</label>
                 <input id="conv-out" class="input mono" type="number" style="color:var(--akane);" value="\${baseVal}" oninput="convAmount=convRate>0?Math.round(Number(this.value||0)/convRate):0;this.parentElement.previousElementSibling.querySelector('input').value=convAmount" />
               </div>
             </div>
@@ -4251,10 +4663,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
-            <span class="text-[11px] font-mono uppercase tracking-wider text-matcha font-medium">Pure Mobile Companion · 手機專屬精簡版</span>
+            <span class="text-xs font-mono uppercase tracking-wider text-matcha font-medium">Pure Mobile Companion · 手機專屬精簡版</span>
             <h3 class="font-serif text-lg font-bold">📲 純淨手機旅伴（無電腦管理功能）</h3>
           </div>
-          <button id="pm-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+          <button aria-label="關閉" id="pm-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
         <div class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto text-sm">
           <div class="p-4 rounded-2xl bg-matcha/10 border border-matcha/25 text-xs text-sumi space-y-1.5 leading-relaxed">
@@ -4267,13 +4679,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="flex flex-col sm:flex-row gap-2">
               <input readonly value="${escapeHtml(pureUrl)}" class="w-full sm:flex-1 min-w-0 px-3 py-2 rounded-xl border border-sand bg-washi text-xs font-mono text-stone" />
               <button type="button" id="pm-copy-link" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 whitespace-nowrap">複製專屬連結</button>
+              ${canNativeShare() ? `<button type="button" id="pm-share" class="w-full sm:w-auto px-3.5 py-2 rounded-xl border border-indigo/40 text-indigo text-xs font-medium hover:bg-indigo/10 whitespace-nowrap">📤 分享</button>` : ""}
             </div>
             <div class="flex flex-wrap gap-2 pt-1">
               <button type="button" id="pm-enter-now" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-akane text-white text-xs font-medium hover:bg-akane/90 transition">
                 📱 立即切換至純淨手機旅伴介面
               </button>
             </div>
-            <p class="text-[11px] text-stone leading-relaxed">
+            <p class="text-xs text-stone leading-relaxed">
               💡 <strong>加入手機桌面捷徑：</strong>用手機瀏覽器開啟上方連結後，iPhone Safari 點選底部「分享 → 加入主畫面」；Android Chrome 點選右上角「⋮ → 加到主畫面」，即可變成獨立全螢幕手機旅伴 App！
             </p>
           </div>
@@ -4292,6 +4705,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       document.getElementById("pm-close").onclick = closeModal;
       document.getElementById("pm-copy-link").onclick = () => copyToClipboard(pureUrl, "已複製純淨手機旅伴專屬連結！");
+      const pmShareBtn = document.getElementById("pm-share");
+      if (pmShareBtn) pmShareBtn.onclick = () => shareRoomInvite("mobile");
       document.getElementById("pm-enter-now").onclick = () => {
         closeModal();
         state.isPureMobileMode = true;
@@ -4329,7 +4744,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       root.innerHTML = `
         <div class="flex-1 flex items-center justify-center p-4 sm:p-6 md:p-8 min-h-[100dvh] pt-safe pb-safe">
           <div class="w-full max-w-md bg-ivory border border-sand rounded-3xl shadow-editorial p-6 sm:p-8 md:p-10 animate-fade-up">
-            <div class="flex items-center gap-2.5 text-akane text-xs font-mono uppercase tracking-widest font-medium">
+            <div class="flex items-center gap-2.5 text-akane-ink text-xs font-mono uppercase tracking-widest font-medium">
               <span>TABINOTE</span>
               <span>•</span>
               <span>GLOBAL TRAVEL COMPANION</span>
@@ -4349,7 +4764,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             ` : ""}
 
             ${state.authError ? `
-              <div class="mt-5 p-4 rounded-2xl bg-akane/10 border border-akane/35 text-xs text-akane leading-relaxed space-y-2">
+              <div class="mt-5 p-4 rounded-2xl bg-akane/10 border border-akane/35 text-xs text-akane-ink leading-relaxed space-y-2">
                 <div class="font-bold">⚠️ Google 登入提示</div>
                 <p>${escapeHtml(state.authError)}</p>
               </div>
@@ -4371,7 +4786,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </button>
             </div>
 
-            <div class="mt-6 pt-5 border-t border-sand text-[11px] text-stone flex items-center justify-between">
+            <div class="mt-6 pt-5 border-t border-sand text-xs text-stone flex items-center justify-between">
               <span>🔒 Firestore 安全規則保護</span>
               <span>支援手機・平板・電腦</span>
             </div>
@@ -4391,7 +4806,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="text-xl shrink-0">⛩️</span>
               <span class="font-serif font-bold text-base sm:text-lg tracking-tight truncate">旅行手帳 TabiNote</span>
-              ${state.isDemoMode ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber/15 text-amber border border-amber/30 font-medium shrink-0">單機預覽</span>` : ""}
+              ${state.isDemoMode ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber/15 text-amber-ink border border-amber/30 font-medium shrink-0">單機預覽</span>` : ""}
             </div>
             <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
               <div class="hidden sm:flex items-center gap-2 text-xs text-stone">
@@ -4407,7 +4822,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up">
               <div>
-                <span class="text-[11px] font-mono uppercase tracking-wider text-akane font-medium">NEW EXPEDITION</span>
+                <span class="text-xs font-mono uppercase tracking-wider text-akane-ink font-medium">NEW EXPEDITION</span>
                 <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">建立全新旅行房間</h2>
                 <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
                   可選擇東京（日圓）、首爾（韓元）、曼谷（泰銖）或全球自訂行程，自動查詢即時線上匯率並產生 6 碼邀請碼。
@@ -4422,7 +4837,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
             <div class="bg-ivory border border-sand rounded-3xl p-5 sm:p-6 md:p-7 shadow-editorial flex flex-col justify-between animate-fade-up" style="animation-delay:0.06s">
               <div>
-                <span class="text-[11px] font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
+                <span class="text-xs font-mono uppercase tracking-wider text-indigo font-medium">JOIN COMPANIONS</span>
                 <h2 class="mt-1.5 font-serif text-xl sm:text-2xl font-bold">輸入邀請碼加入行程</h2>
                 <p class="mt-2 text-xs sm:text-sm text-stone leading-relaxed">
                   輸入主控者分享的 6 碼房間代碼，即可進入共同編輯或檢視模式即時同步。
@@ -4460,9 +4875,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                         <div class="flex items-center justify-between gap-2">
                           <div class="flex items-center gap-1.5">
                             <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-paper border border-sand">${escapeHtml(r.roomId)}</span>
-                            <span class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-indigo/10 text-indigo font-bold">${escapeHtml(cur)}</span>
+                            <span class="font-mono text-xs px-2 py-0.5 rounded-md bg-indigo/10 text-indigo font-bold">${escapeHtml(cur)}</span>
                           </div>
-                          <span class="text-[11px] px-2.5 py-0.5 rounded-full border ${rm.badge}">${rm.icon} ${rm.label}</span>
+                          <span class="text-xs px-2.5 py-0.5 rounded-full border ${rm.badge}">${rm.icon} ${rm.label}</span>
                         </div>
                         <h4 class="mt-3 font-serif text-lg font-bold text-sumi break-words">${escapeHtml(r.title)}</h4>
                         <p class="mt-1 text-xs text-stone line-clamp-1">${escapeHtml(r.subtitle || getTripDateRangeText(r.startDate, r.daysCount))}</p>
@@ -4513,8 +4928,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="max-w-xl mx-auto px-4 py-3 flex items-center justify-between gap-2.5">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
-                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-matcha/15 text-matcha border border-matcha/30 font-bold">📲 純淨手機旅伴</span>
-                  <span class="font-mono text-[11px] text-stone">${escapeHtml(state.roomId)}</span>
+                  <span class="text-xs font-mono px-2 py-0.5 rounded-full bg-matcha/15 text-matcha border border-matcha/30 font-bold">📲 純淨手機旅伴</span>
+                  <span class="font-mono text-xs text-stone">${escapeHtml(state.roomId)}</span>
                   ${!state.isDemoMode ? `<span class="inline-block w-2 h-2 rounded-full bg-matcha animate-pulse" title="雲端即時同步中"></span>` : ""}
                 </div>
                 <h1 class="font-serif font-bold text-base sm:text-lg text-sumi truncate mt-0.5">${escapeHtml(r.title)}</h1>
@@ -4559,18 +4974,19 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                   <h1 class="font-serif font-bold text-sm sm:text-lg md:text-xl text-sumi truncate max-w-[175px] xs:max-w-[230px] sm:max-w-xs md:max-w-md lg:max-w-lg">${escapeHtml(r.title)}</h1>
-                  <button id="btn-copy-code" class="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-paper hover:bg-sand/70 border border-sand flex items-center gap-1 transition shrink-0" title="點擊複製房間邀請碼">
+                  <button id="btn-copy-code" class="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-paper hover:bg-sand/70 border border-sand flex items-center gap-1 transition shrink-0" title="點擊複製房間邀請連結" aria-label="複製房間邀請連結，邀請碼 ${escapeHtml(state.roomId)}">
                     <span>${escapeHtml(state.roomId)}</span>
-                    <span class="text-indigo text-[10px] hidden sm:inline">複製</span>
+                    <span class="text-indigo text-xs hidden sm:inline">複製</span>
                   </button>
-                  <span class="hidden sm:inline-flex text-[11px] px-2 py-0.5 rounded-full border ${rm.badge} shrink-0">${rm.icon} ${rm.label}</span>
-                  ${!state.isDemoMode ? `<span class="inline-flex items-center gap-1 text-[11px] text-matcha font-medium shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-matcha animate-pulse"></span><span class="hidden lg:inline">即時同步</span></span>` : ""}
+                  ${canNativeShare() ? `<button id="btn-share-invite" type="button" class="text-xs font-medium px-2 py-0.5 rounded-md bg-indigo text-white hover:bg-indigo/90 transition shrink-0" aria-label="分享房間邀請">📤 分享</button>` : ""}
+                  <span class="hidden sm:inline-flex text-xs px-2 py-0.5 rounded-full border ${rm.badge} shrink-0">${rm.icon} ${rm.label}</span>
+                  ${!state.isDemoMode ? `<span class="inline-flex items-center gap-1 text-xs text-matcha font-medium shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-matcha animate-pulse"></span><span class="hidden lg:inline">即時同步</span></span>` : ""}
                 </div>
-                <div class="text-[11px] text-stone mt-0.5 flex items-center gap-1.5 sm:gap-2 truncate">
+                <div class="text-xs text-stone mt-0.5 flex items-center gap-1.5 sm:gap-2 truncate">
                   <span class="truncate">${escapeHtml(getTripDateRangeText(r.startDate, maxDays))}</span>
                   <span class="hidden md:inline">·</span>
                   <span class="hidden md:inline font-mono">1 ${cur} ≈ ${formatRateDisplay(rate)} ${base}</span>
-                  <span class="sm:hidden inline-flex text-[10px] px-1.5 py-0 rounded border ${rm.badge}">${rm.icon} ${rm.shortLabel}</span>
+                  <span class="sm:hidden inline-flex text-xs px-1.5 py-0 rounded border ${rm.badge}">${rm.icon} ${rm.shortLabel}</span>
                 </div>
               </div>
             </div>
@@ -4578,7 +4994,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <!-- Right: Desktop/Tablet Full Actions vs Mobile Primary + Drawer Toggle -->
             <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
               ${state.isDemoMode ? `
-                <select id="demo-role-select" class="hidden md:block text-xs px-2.5 py-2 rounded-xl border border-amber/40 bg-amber/10 text-amber font-medium">
+                <select id="demo-role-select" class="hidden md:block text-xs px-2.5 py-2 rounded-xl border border-amber/40 bg-amber/10 text-amber-ink font-medium">
                   <option value="owner" ${role === "owner" ? "selected" : ""}>體驗視角：👑 主控者</option>
                   <option value="editor" ${role === "editor" ? "selected" : ""}>體驗視角：✏️ 共同編輯</option>
                   <option value="viewer" ${role === "viewer" ? "selected" : ""}>體驗視角：👁️ 僅限檢視</option>
@@ -4614,8 +5030,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="md:hidden border-t border-sand bg-ivory px-4 py-3 space-y-2.5 shadow-editorial animate-fade-up">
               ${state.isDemoMode ? `
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-medium text-amber">🧪 切換體驗視角：</span>
-                  <select id="mobile-demo-role-select" class="text-xs px-2.5 py-1.5 rounded-xl border border-amber/40 bg-amber/10 text-amber font-medium">
+                  <span class="text-xs font-medium text-amber-ink">🧪 切換體驗視角：</span>
+                  <select id="mobile-demo-role-select" class="text-xs px-2.5 py-1.5 rounded-xl border border-amber/40 bg-amber/10 text-amber-ink font-medium">
                     <option value="owner" ${role === "owner" ? "selected" : ""}>👑 主控者</option>
                     <option value="editor" ${role === "editor" ? "selected" : ""}>✏️ 共同編輯</option>
                     <option value="viewer" ${role === "viewer" ? "selected" : ""}>👁️ 僅限檢視</option>
@@ -4666,7 +5082,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           ` : ""}
 
           ${role === "editor" ? `
-            <div class="p-3.5 rounded-2xl ${myAllowedDays.length > 0 ? "bg-indigo/10 border-indigo/25 text-indigo" : "bg-akane/10 border-akane/30 text-akane"} border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="p-3.5 rounded-2xl ${myAllowedDays.length > 0 ? "bg-indigo/10 border-indigo/25 text-indigo" : "bg-akane/10 border-akane/30 text-akane-ink"} border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 ${myAllowedDays.length > 0
                   ? `📅 <strong>共同編輯權限範圍：</strong>您目前可新增或修改 <strong>${escapeHtml(formatAllowedDaysSummary(myAllowedDays, r.startDate))}</strong> 的行程；其餘日期已由主控者鎖定保護。`
@@ -4699,6 +5115,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       `;
 
       document.getElementById("btn-back-lobby").onclick = leaveWorkspace;
+      const shareInviteBtn = document.getElementById("btn-share-invite");
+      if (shareInviteBtn) shareInviteBtn.onclick = () => shareRoomInvite("collab");
       document.getElementById("btn-copy-code").onclick = () => {
         const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomId}`;
         copyToClipboard(inviteUrl, `已複製邀請連結（代碼：${state.roomId}）`);
@@ -4806,7 +5224,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     function renderTabBtn(tabId, label) {
       const active = state.activeTab === tabId;
       return `
-        <button data-tab="${tabId}" class="px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition cursor-pointer ${active ? "border-akane text-akane font-bold" : "border-transparent text-stone hover:text-sumi"}">
+        <button data-tab="${tabId}" class="px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition cursor-pointer ${active ? "border-akane text-akane-ink font-bold" : "border-transparent text-stone hover:text-sumi"}">
           ${escapeHtml(label)}
         </button>
       `;
@@ -4815,7 +5233,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     function renderMobileBottomNavBtn(tabId, icon, label, badgeCount = 0) {
       const active = state.activeTab === tabId;
       return `
-        <button data-tab="${tabId}" class="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition active:bg-paper/60 ${active ? "text-akane font-bold" : "text-stone"}">
+        <button data-tab="${tabId}" class="relative flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition active:bg-paper/60 ${active ? "text-akane-ink font-bold" : "text-stone"}">
           <span class="text-base leading-none">${icon}</span>
           <span>${escapeHtml(label)}</span>
           ${badgeCount > 0 ? `<span class="absolute top-1.5 right-[22%] min-w-[16px] h-4 px-1 rounded-full ${tabId === "owner" ? "bg-akane text-white" : "bg-paper text-sumi border border-sand"} text-[9px] font-mono font-bold flex items-center justify-center">${badgeCount}</span>` : ""}
@@ -4843,7 +5261,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const breakdownMap = getCurrencyBreakdown(items, r);
       const breakdownEntries = Object.entries(breakdownMap);
 
-      const budgetPct = Math.min(100, Math.round((totalBase / Math.max(1, budgetBase)) * 100));
+      const budgetPct = Math.round((totalBase / Math.max(1, budgetBase)) * 100);
+      const budgetLv = budgetLevel(totalBase, budgetBase);
+      const budgetStyle = BUDGET_LEVEL_STYLE[budgetLv];
       const confirmedCount = items.filter(i => i.status === "confirmed").length;
       const pendingCount = items.filter(i => i.status === "pending").length;
       const conflicts = detectTimeConflicts(items);
@@ -4877,7 +5297,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-5 shadow-editorial">
             <div class="flex items-center justify-between gap-2 text-xs text-stone">
               <span class="truncate">總預算與多幣別累計 (${base})</span>
-              <span class="font-mono shrink-0 ${totalBase > budgetBase ? "text-akane font-bold" : "text-matcha"}">${budgetPct}%</span>
+              <span class="font-mono shrink-0 ${budgetStyle.text} ${budgetLv === "ok" ? "" : "font-bold"}">${budgetStyle.hint ? `${budgetStyle.hint} ` : ""}${budgetPct}%</span>
             </div>
             <div class="mt-2 font-mono text-xl sm:text-2xl font-bold text-sumi">${formatMoney(totalBase, base)}</div>
             <div class="text-xs text-stone mt-0.5 font-mono">
@@ -4886,14 +5306,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             ${breakdownEntries.length > 0 ? `
               <div class="mt-2.5 flex flex-wrap gap-1.5">
                 ${breakdownEntries.map(([code, sumAmt]) => `
-                  <span class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-paper border border-sand text-sumi font-medium">
+                  <span class="text-xs font-mono px-2 py-0.5 rounded-md bg-paper border border-sand text-sumi font-medium">
                     ${formatMoney(sumAmt, code)}
                   </span>
                 `).join("")}
               </div>
             ` : ""}
-            <div class="mt-3 w-full h-2 rounded-full bg-paper overflow-hidden">
-              <div class="h-full ${totalBase > budgetBase ? "bg-akane" : "bg-matcha"} transition-all" style="width:${budgetPct}%"></div>
+            <div class="mt-3 w-full h-2 rounded-full bg-paper overflow-hidden" role="progressbar" aria-label="預算使用率" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, budgetPct)}" aria-valuetext="已使用 ${budgetPct}%${budgetStyle.hint ? `，${budgetStyle.hint}` : ""}">
+              <div class="h-full ${budgetStyle.bar} transition-all" style="width:${Math.min(100, budgetPct)}%"></div>
             </div>
           </div>
 
@@ -4905,7 +5325,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="mt-2 flex items-baseline gap-3">
               <span class="font-mono text-xl sm:text-2xl font-bold text-matcha">${confirmedCount}</span>
               <span class="text-xs text-stone">項已確認</span>
-              <span class="font-mono text-lg font-bold text-amber">${pendingCount}</span>
+              <span class="font-mono text-lg font-bold text-amber-ink">${pendingCount}</span>
               <span class="text-xs text-stone">項待預約</span>
             </div>
             <div class="mt-3 text-xs text-stone">
@@ -4922,11 +5342,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <div class="mt-2 font-mono text-base sm:text-lg font-bold text-sumi">
                 ${cur === base ? `${cur} 本位幣計價 (1:1)` : `1 ${cur} ≈ ${formatRateDisplay(rate)} ${base}`}
               </div>
-              <div class="text-[11px] text-stone mt-0.5 truncate">${escapeHtml(r.rateSource || "參考匯率")}</div>
+              <div class="text-xs text-stone mt-0.5 truncate">${escapeHtml(r.rateSource || "參考匯率")}</div>
             </div>
             <div class="mt-3 flex items-center justify-between text-xs">
               ${conflicts.length > 0
-                ? `<span class="text-akane font-medium">⚠️ 偵測到 ${conflicts.length} 組時段重疊</span>`
+                ? `<span class="text-akane-ink font-medium">⚠️ 偵測到 ${conflicts.length} 組時段重疊</span>`
                 : `<span class="text-matcha font-medium">✓ 所有行程時段順暢無衝突</span>`
               }
               <button id="btn-export-pdf" class="px-2.5 py-1.5 rounded-lg bg-indigo/10 hover:bg-indigo/15 text-indigo font-medium transition whitespace-nowrap">📄 匯出 PDF 手帳</button>
@@ -4939,11 +5359,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <!-- Time Conflict Banner -->
         ${conflicts.length > 0 ? `
           <div class="p-4 rounded-2xl bg-akane/10 border border-akane/35 space-y-2.5">
-            <div class="text-xs font-bold text-akane">⚠️ 時段衝突偵測提醒（點擊「自動順延後項」一鍵解決重疊）</div>
+            <div class="text-xs font-bold text-akane-ink">⚠️ 時段衝突偵測提醒（點擊「自動順延後項」一鍵解決重疊）</div>
             ${conflicts.map((c, idx) => `
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-ivory/80 p-3 rounded-xl border border-akane/20 text-xs">
                 <div class="break-words">
-                  <span class="font-mono font-bold text-akane">Day ${c.day}</span>：
+                  <span class="font-mono font-bold text-akane-ink">Day ${c.day}</span>：
                   「<strong>${escapeHtml(c.a.title)}</strong>」(${c.a.startTime}–${c.a.endTime}) 與
                   「<strong>${escapeHtml(c.b.title)}</strong>」(${c.b.startTime}–${c.b.endTime}) 時段重疊
                 </div>
@@ -5025,16 +5445,16 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
                             <span class="font-mono font-bold text-indigo bg-indigo/10 px-2 py-0.5 rounded">Day ${it.day} · ${di.short}</span>
                             <span class="font-mono font-medium text-sumi">${escapeHtml(it.startTime)} – ${escapeHtml(it.endTime)}</span>
-                            <span class="px-2 py-0.5 rounded border text-[11px] ${cat.badge}">${cat.icon} ${cat.label}</span>
-                            <button data-cycle-status="${escapeHtml(it.id)}" class="btn-cycle-status px-2 py-0.5 rounded border text-[11px] ${st.badge} ${editable ? "hover:opacity-80 cursor-pointer" : "cursor-default"}" title="${editable ? "點擊切換預約狀態" : "唯讀"}">
+                            <span class="px-2 py-0.5 rounded border text-xs ${cat.badge}">${cat.icon} ${cat.label}</span>
+                            <button data-cycle-status="${escapeHtml(it.id)}" class="btn-cycle-status px-2 py-0.5 rounded border text-xs ${st.badge} ${editable ? "hover:opacity-80 cursor-pointer" : "cursor-default"}" title="${editable ? "點擊切換預約狀態" : "唯讀"}">
                               ${st.label}
                             </button>
                             ${it.bookingRef ? `
-                              <button data-copy-ref="${escapeHtml(it.bookingRef)}" class="btn-copy-ref font-mono text-[11px] px-2 py-0.5 rounded bg-paper hover:bg-sand/70 border border-sand text-sumi font-medium" title="點擊複製代號">
+                              <button data-copy-ref="${escapeHtml(it.bookingRef)}" class="btn-copy-ref font-mono text-xs px-2 py-0.5 rounded bg-paper hover:bg-sand/70 border border-sand text-sumi font-medium" title="點擊複製代號">
                                 #${escapeHtml(it.bookingRef)}
                               </button>
                             ` : ""}
-                            ${!editable && role === "editor" ? `<span class="text-[11px] text-stone">🔒 唯讀</span>` : ""}
+                            ${!editable && role === "editor" ? `<span class="text-xs text-stone">🔒 唯讀</span>` : ""}
                           </div>
 
                           <h4 class="font-serif text-base font-bold text-sumi leading-snug break-words">${escapeHtml(it.title)}</h4>
@@ -5047,7 +5467,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                           ${cost > 0 ? `
                             <div class="text-left sm:text-right">
                               <div class="font-mono text-sm font-bold text-sumi">${formatMoney(cost, itemCur)}</div>
-                              ${itemCur !== base ? `<div class="font-mono text-[11px] text-stone">≈ ${formatMoney(inBase, base)}</div>` : ""}
+                              ${itemCur !== base ? `<div class="font-mono text-xs text-stone">≈ ${formatMoney(inBase, base)}</div>` : ""}
                             </div>
                           ` : `<div></div>`}
                           <div class="flex items-center gap-1.5">
@@ -5110,7 +5530,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   <span class="text-stone">每人平均預估</span>
                   <div class="text-right font-mono">
                     <div class="font-bold text-indigo">${formatMoney(Math.round(totalBase / activeSplit), base)}</div>
-                    ${cur !== base ? `<div class="text-[11px] text-stone">≈ ${formatMoney(Math.round(totalRoomCur / activeSplit), cur)}</div>` : ""}
+                    ${cur !== base ? `<div class="text-xs text-stone">≈ ${formatMoney(Math.round(totalRoomCur / activeSplit), cur)}</div>` : ""}
                   </div>
                 </div>
               </div>
@@ -5134,6 +5554,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <button id="btn-import-json" ${canEditItems() ? "" : "disabled"} class="py-2 px-3 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium text-sumi transition disabled:opacity-45">
                   📂 還原備份
                 </button>
+                <button id="btn-export-ics" class="col-span-2 py-2 px-3 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium text-sumi transition">
+                  📅 匯出行事曆（.ics，整趟行程）
+                </button>
               </div>
             </div>
           </aside>
@@ -5145,6 +5568,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       document.getElementById("btn-sidebar-pdf").onclick = () => exportItineraryToPdf(r);
       document.getElementById("btn-sidebar-pure-mobile").onclick = openPureMobileShareModal;
       document.getElementById("btn-export-json").onclick = () => exportRoomJsonBackup(r);
+      document.getElementById("btn-export-ics").onclick = () => exportRoomIcs(r, null);
       document.getElementById("btn-import-json").onclick = triggerImportRoomJsonBackup;
 
       document.getElementById("btn-split-dec").onclick = () => {
@@ -5237,6 +5661,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         .sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
 
       const nextStopId = computeNextStopId(dayItems, r, state.mobileDay);
+      const dayRouteUrls = buildDayRouteUrls(dayItems);
 
       const ticketItems = items
         .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeCategory(it.category)))
@@ -5250,7 +5675,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div class="flex items-center justify-between gap-2">
             <div>
               <h3 class="font-serif text-lg font-bold">💱 隨身匯率換算器</h3>
-              <div class="text-[11px] font-mono text-stone mt-0.5">
+              <div class="text-xs font-mono text-stone mt-0.5">
                 1 ${convCur} ≈ ${formatRateDisplay(convRate)} ${base}
                 ${state.convRateSource ? ` (${escapeHtml(state.convRateSource)})` : ""}
               </div>
@@ -5263,7 +5688,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div>
             <div class="flex items-center justify-between mb-1">
               <label class="text-xs text-stone">選擇換算外幣（常用幣別優先顯示）</label>
-              <button type="button" id="btn-conv-manage-cur" class="text-[11px] text-indigo hover:underline font-medium">⚙️ 管理常用幣別</button>
+              <button type="button" id="btn-conv-manage-cur" class="text-xs text-indigo hover:underline font-medium">⚙️ 管理常用幣別</button>
             </div>
             <select id="conv-currency-select" data-fav-currency-select="1" data-prev-val="${escapeHtml(convCur)}" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi text-sm font-medium">
               ${buildFavoriteCurrencyOptionsHtml(convCur, true, false)}
@@ -5277,7 +5702,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
             <div class="min-w-0">
               <label class="text-xs text-stone block mb-1">折合本位幣 (${base})</label>
-              <input id="conv-base" type="number" value="${Math.round(state.convForeign * convRate)}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi font-mono text-lg font-bold text-akane" />
+              <input id="conv-base" type="number" value="${Math.round(state.convForeign * convRate)}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi font-mono text-lg font-bold text-akane-ink" />
             </div>
           </div>
 
@@ -5321,52 +5746,91 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
                 const di = getDayDateInfo(r.startDate, d);
                 return `
-                  <button data-mday="${d}" class="mday-btn px-4 py-2.5 rounded-2xl text-xs font-medium border shrink-0 transition ${state.mobileDay === d ? "bg-akane text-white border-akane font-bold shadow-xs" : "bg-ivory text-sumi border-sand"}">
-                    Day ${d}<br/><span class="text-[10px] opacity-85">${di.short}</span>
+                  <button data-mday="${d}" aria-pressed="${state.mobileDay === d}" class="mday-btn px-4 py-2.5 rounded-2xl text-sm font-medium border shrink-0 transition ${state.mobileDay === d ? "bg-akane text-white border-akane font-bold shadow-xs" : "bg-ivory text-sumi border-sand"}">
+                    Day ${d}<br/><span class="text-xs ${state.mobileDay === d ? "opacity-95" : "text-stone"}">${di.short}</span>
                   </button>
                 `;
               }).join("")}
             </div>
 
-            <div class="flex items-center justify-between text-xs px-1">
-              <span class="font-serif font-bold text-sm text-sumi">${escapeHtml(getDayDateInfo(r.startDate, state.mobileDay).full)}</span>
-              <span class="text-stone font-mono">共 ${dayItems.length} 項</span>
+            <div class="flex items-center justify-between px-1">
+              <h3 class="font-serif font-bold text-base text-sumi">${escapeHtml(getDayDateInfo(r.startDate, state.mobileDay).full)}</h3>
+              <span class="text-sm text-stone font-mono">共 ${dayItems.length} 項</span>
+            </div>
+
+            <div class="flex flex-wrap gap-2" role="group" aria-label="當日工具">
+              ${dayRouteUrls.map((ru, i) => `
+                <a href="${ru.url}" target="_blank" rel="noopener" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium text-center hover:bg-indigo/90 transition">
+                  🧭 今日路線${dayRouteUrls.length > 1 ? `（${ru.from}–${ru.to} / ${ru.total} 站）` : ""}
+                </a>
+              `).join("")}
+              <button type="button" id="btn-day-ics" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-medium text-sumi hover:bg-paper transition">📅 本日行事曆</button>
+              <button type="button" id="btn-trip-ics" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-medium text-sumi hover:bg-paper transition">📅 整趟行事曆</button>
             </div>
 
             ${dayItems.length === 0 ? `
-              <div class="bg-ivory border border-dashed border-sand rounded-2xl p-10 text-center text-sm text-stone">
+              <div class="bg-ivory border border-dashed border-sand rounded-2xl p-10 text-center text-base text-stone">
                 本日尚無行程安排
               </div>
             ` : `
-              <div class="space-y-3">
-                ${dayItems.map(it => {
+              <ol class="tl-list" aria-label="本日行程時間軸">
+                ${dayItems.map((it, idx) => {
                   const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
                   const checked = isItemChecked(it);
                   const justStamped = state.lastStampedId === it.id && checked;
                   const isNext = it.id === nextStopId;
                   const cost = getItemCost(it);
                   const itemCur = getItemCurrency(it, r);
+                  const isFirst = idx === 0, isLast = idx === dayItems.length - 1;
+                  const transit = isLast ? null : describeTransit(transitBetween(it, dayItems[idx + 1]));
+                  const dotCls = checked ? "is-done" : isNext ? "is-next" : "";
+                  const timeStatus = checked ? "已完成" : isNext ? "下一站" : "";
+                  const transitCls = {
+                    move: "bg-paper text-stone border-sand",
+                    free: "bg-washi text-stone border-sand border-dashed",
+                    tight: "bg-amber/15 text-amber-ink border-amber/40 font-medium",
+                    overlap: "bg-akane/10 text-akane-ink border-akane/30 font-medium"
+                  };
                   return `
-                    <div class="bg-ivory border ${checked ? "border-akane/40 bg-akane/[0.02]" : "border-sand"} rounded-2xl p-4 shadow-editorial flex items-center justify-between gap-3${isNext ? " next-stop" : ""}">
-                      <div data-sheet-id="${escapeHtml(it.id)}" class="sheet-trigger flex-1 min-w-0 cursor-pointer">
-                        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
-                          <span class="font-mono font-bold text-indigo">${escapeHtml(it.startTime)}</span>
-                          ${isNext ? `<span class="px-2 py-0.5 rounded text-[10px] bg-akane text-white font-bold">下一站</span>` : ""}
-                          <span class="px-2 py-0.5 rounded border text-[10px] ${cat.badge}">${cat.icon} ${cat.label}</span>
-                          ${it.bookingRef ? `<span class="font-mono text-[10px] text-indigo bg-paper px-1.5 py-0.5 rounded border border-sand">#${escapeHtml(it.bookingRef)}</span>` : ""}
-                          ${cost > 0 ? `<span class="font-mono text-[10px] text-stone bg-washi px-1.5 py-0.5 rounded border border-sand">${formatMoney(cost, itemCur)}</span>` : ""}
-                        </div>
-                        <h4 class="mt-1.5 font-serif text-base font-bold leading-snug break-words ${checked ? "line-through text-stone" : "text-sumi"}">${escapeHtml(it.title)}</h4>
-                        ${it.location ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.location)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="mt-1 block text-xs text-indigo hover:underline truncate">📍 ${escapeHtml(it.location)} ↗</a>` : ""}
+                    <li class="tl-row${isFirst ? " is-first" : ""}${isLast ? " is-last" : ""}">
+                      <div class="tl-time">
+                        <div class="font-mono text-sm font-bold text-indigo">${escapeHtml(it.startTime || "--:--")}</div>
+                        ${it.endTime ? `<div class="font-mono text-xs text-stone mt-0.5">${escapeHtml(it.endTime)}</div>` : ""}
                       </div>
+                      <div class="tl-rail" aria-hidden="true"><span class="tl-dot ${dotCls}"></span></div>
+                      <div class="tl-body pb-2.5">
+                        <div class="bg-ivory border ${checked ? "border-akane/40 bg-akane/[0.02]" : "border-sand"} rounded-2xl p-3.5 shadow-editorial flex items-center justify-between gap-3${isNext ? " next-stop" : ""}">
+                          <div class="flex-1 min-w-0">
+                            <div data-sheet-id="${escapeHtml(it.id)}" role="button" tabindex="0" aria-label="查看「${escapeHtml(it.title)}」詳情${timeStatus ? `（${timeStatus}）` : ""}" class="sheet-trigger cursor-pointer rounded-lg">
+                              <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                ${isNext ? `<span class="px-2 py-0.5 rounded text-xs bg-akane text-white font-bold">下一站</span>` : ""}
+                                <span class="px-2 py-0.5 rounded border text-xs ${cat.badge}">${cat.icon} ${cat.label}</span>
+                                ${it.bookingRef ? `<span class="font-mono text-xs text-indigo bg-paper px-1.5 py-0.5 rounded border border-sand">#${escapeHtml(it.bookingRef)}</span>` : ""}
+                                ${cost > 0 ? `<span class="font-mono text-xs text-stone bg-washi px-1.5 py-0.5 rounded border border-sand">${formatMoney(cost, itemCur)}</span>` : ""}
+                              </div>
+                              <h4 class="mt-1.5 font-serif text-base font-bold leading-snug break-words ${checked ? "line-through text-stone" : "text-sumi"}">${escapeHtml(it.title)}</h4>
+                            </div>
+                            ${it.location ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.location)}" target="_blank" rel="noopener" class="mt-1 block text-sm text-indigo hover:underline truncate">📍 ${escapeHtml(it.location)} ↗</a>` : ""}
+                          </div>
 
-                      <button data-stamp-id="${escapeHtml(it.id)}" class="stamp-trigger shrink-0 w-12 h-12 rounded-full flex items-center justify-center transition cursor-pointer ${checked ? `hanko-seal text-base ${justStamped ? "hanko-stamped" : ""}` : "border-2 border-dashed border-sand text-stone hover:border-akane/50 text-[11px] font-medium"}">
-                        ${checked ? "済" : "打卡"}
-                      </button>
-                    </div>
+                          <button type="button" data-stamp-id="${escapeHtml(it.id)}" aria-pressed="${checked}" aria-label="${checked ? "取消打卡" : "打卡"}：${escapeHtml(it.title)}" class="stamp-trigger shrink-0 w-12 h-12 rounded-full flex items-center justify-center transition cursor-pointer ${checked ? `hanko-seal text-base ${justStamped ? "hanko-stamped" : ""}` : "border-2 border-dashed border-sand text-stone hover:border-akane/50 text-xs font-medium"}">
+                            ${checked ? "済" : "打卡"}
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                    ${transit ? `
+                      <li class="tl-row tl-gap">
+                        <div></div>
+                        <div class="tl-rail" aria-hidden="true"></div>
+                        <div class="tl-body pb-2.5">
+                          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs ${transitCls[transit.kind]}"><span aria-hidden="true">${transit.icon}</span>${escapeHtml(transit.text)}</span>
+                        </div>
+                      </li>
+                    ` : ""}
                   `;
                 }).join("")}
-              </div>
+              </ol>
             `}
           ` : state.mobileSubView === "tickets" ? `
             <div class="space-y-3.5">
@@ -5383,14 +5847,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                     <div class="p-4">
                       <div class="flex items-center justify-between gap-2 text-xs">
                         <span class="px-2 py-0.5 rounded border ${cat.badge}">${cat.icon} ${cat.label} · Day ${it.day} (${di.short})</span>
-                        <span class="px-2 py-0.5 rounded border text-[11px] ${st.badge}">${st.label}</span>
+                        <span class="px-2 py-0.5 rounded border text-xs ${st.badge}">${st.label}</span>
                       </div>
                       <h4 class="mt-2.5 font-serif text-base font-bold text-sumi break-words">${escapeHtml(it.title)}</h4>
                       <div class="mt-1 text-xs font-mono text-stone">🕒 ${escapeHtml(it.startTime)} – ${escapeHtml(it.endTime)} ${it.location ? `· 📍 ${escapeHtml(it.location)}` : ""}</div>
                     </div>
                     <div class="ticket-divider px-4 py-3 bg-washi/70 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div class="text-[10px] text-stone uppercase">Booking Ref</div>
+                        <div class="text-xs text-stone uppercase">Booking Ref</div>
                         <div class="font-mono text-sm font-bold text-indigo">${escapeHtml(it.bookingRef || "現場出示憑證")}</div>
                       </div>
                       <div class="flex items-center gap-1.5">
@@ -5452,6 +5916,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       document.querySelectorAll(".stamp-trigger").forEach(btn => {
         btn.onclick = (e) => { e.stopPropagation(); handleCheckOff(btn.dataset.stampId); };
       });
+      const dayIcsBtn = document.getElementById("btn-day-ics");
+      if (dayIcsBtn) dayIcsBtn.onclick = () => exportRoomIcs(r, state.mobileDay);
+      const tripIcsBtn = document.getElementById("btn-trip-ics");
+      if (tripIcsBtn) tripIcsBtn.onclick = () => exportRoomIcs(r, null);
       document.querySelectorAll(".btn-copy-ticket").forEach(btn => {
         btn.onclick = () => copyToClipboard(btn.dataset.copyTicket, `已複製代號 ${btn.dataset.copyTicket}`);
       });
@@ -5588,6 +6056,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <button id="btn-copy-pure-mobile-link" class="px-4 py-2.5 rounded-xl bg-matcha text-white text-xs font-medium hover:bg-matcha/90 transition whitespace-nowrap">
                 📲 複製純淨手機旅伴連結
               </button>
+              ${canNativeShare() ? `
+                <button id="btn-share-invite-link" type="button" class="px-4 py-2.5 rounded-xl border border-indigo/40 bg-ivory text-indigo text-xs font-medium hover:bg-indigo/10 transition whitespace-nowrap">
+                  📤 分享邀請（系統分享）
+                </button>
+              ` : ""}
             </div>
           </div>
 
@@ -5595,7 +6068,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div class="text-xs font-mono text-akane uppercase font-medium">DATE-SCOPED EDITING POLICY</div>
+                <div class="text-xs font-mono text-akane-ink uppercase font-medium">DATE-SCOPED EDITING POLICY</div>
                 <h3 class="font-serif text-lg font-bold">📅 共同編輯者「日期編輯權限」控管</h3>
                 <p class="text-xs text-stone mt-0.5 leading-relaxed">
                   主控者可限定「共同編輯」旅伴僅能新增或修改特定幾天（例如鎖定首尾日航班，僅開放中間自由活動日給旅伴規劃）。
@@ -5622,7 +6095,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-xs font-bold text-sumi">預設開放給「共同編輯者」的日期（點擊切換）：</span>
                   ${owner ? `
-                    <div class="flex flex-wrap gap-1.5 text-[11px]">
+                    <div class="flex flex-wrap gap-1.5 text-xs">
                       <button data-preset="all" class="btn-day-preset px-2.5 py-1 rounded-lg bg-ivory hover:bg-paper border border-sand">全選</button>
                       <button data-preset="middle" class="btn-day-preset px-2.5 py-1 rounded-lg bg-ivory hover:bg-paper border border-sand">僅自由日（排除首尾）</button>
                       <button data-preset="none" class="btn-day-preset px-2.5 py-1 rounded-lg bg-ivory hover:bg-paper border border-sand">全鎖定</button>
@@ -5676,8 +6149,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                         <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-2 flex-wrap">
                             <span class="font-bold text-sm text-sumi truncate">${escapeHtml(m.name || "旅伴")}</span>
-                            ${m.uid === state.user.uid ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-paper border border-sand text-stone">你</span>` : ""}
-                            <span class="text-[11px] px-2.5 py-0.5 rounded-full border ${rm.badge}">${rm.icon} ${rm.label}</span>
+                            ${m.uid === state.user.uid ? `<span class="text-xs px-1.5 py-0.5 rounded bg-paper border border-sand text-stone">你</span>` : ""}
+                            <span class="text-xs px-2.5 py-0.5 rounded-full border ${rm.badge}">${rm.icon} ${rm.label}</span>
                           </div>
                           <div class="text-xs text-stone truncate">${escapeHtml(m.email || "")}</div>
                         </div>
@@ -5685,13 +6158,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
                       <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
                         ${isRoomOwner ? `
-                          <span class="text-xs text-amber font-medium px-2">房間建立者（全日期最高權限）</span>
+                          <span class="text-xs text-amber-ink font-medium px-2">房間建立者（全日期最高權限）</span>
                         ` : owner ? `
                           <select data-member-uid="${escapeHtml(m.uid)}" class="sel-member-role px-3 py-2 rounded-xl border border-sand bg-washi text-xs font-medium">
                             <option value="editor" ${roleKey === "editor" ? "selected" : ""}>✏️ 共同編輯</option>
                             <option value="viewer" ${roleKey === "viewer" ? "selected" : ""}>👁️ 僅限檢視</option>
                           </select>
-                          <button data-kick-uid="${escapeHtml(m.uid)}" class="btn-kick-member px-3 py-2 rounded-xl border border-akane/30 bg-akane/5 hover:bg-akane text-akane hover:text-white text-xs font-medium transition">
+                          <button data-kick-uid="${escapeHtml(m.uid)}" class="btn-kick-member px-3 py-2 rounded-xl border border-akane/30 bg-akane/5 hover:bg-akane text-akane-ink hover:text-white text-xs font-medium transition">
                             移出
                           </button>
                         ` : ""}
@@ -5703,10 +6176,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <div class="text-stone">
                             可編輯日期：<strong class="text-sumi">${escapeHtml(formatAllowedDaysSummary(effectiveDays, r.startDate))}</strong>
-                            ${customEnabled ? `<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-indigo/10 text-indigo font-medium">個別專屬設定</span>` : `<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-paper text-stone">跟隨房間預設</span>`}
+                            ${customEnabled ? `<span class="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-indigo/10 text-indigo font-medium">個別專屬設定</span>` : `<span class="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-paper text-stone">跟隨房間預設</span>`}
                           </div>
                           ${owner ? `
-                            <button data-toggle-custom="${escapeHtml(m.uid)}" data-next-custom="${!customEnabled}" class="btn-toggle-custom text-[11px] px-2.5 py-1.5 rounded-lg border border-sand bg-ivory hover:bg-paper text-indigo font-medium transition">
+                            <button data-toggle-custom="${escapeHtml(m.uid)}" data-next-custom="${!customEnabled}" class="btn-toggle-custom text-xs px-2.5 py-1.5 rounded-lg border border-sand bg-ivory hover:bg-paper text-indigo font-medium transition">
                               ${customEnabled ? "改為跟隨房間預設" : "自訂此人專屬日期"}
                             </button>
                           ` : ""}
@@ -5718,7 +6191,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                               const ok = customSet.has(d);
                               const di = getDayDateInfo(r.startDate, d);
                               return `
-                                <button data-member-day-uid="${escapeHtml(m.uid)}" data-day="${d}" class="btn-member-day px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition ${ok ? "bg-indigo text-white border-indigo" : "bg-ivory text-stone border-sand"}">
+                                <button data-member-day-uid="${escapeHtml(m.uid)}" data-day="${d}" class="btn-member-day px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${ok ? "bg-indigo text-white border-indigo" : "bg-ivory text-stone border-sand"}">
                                   ${ok ? "✓" : "🔒"} Day ${d} (${di.short})
                                 </button>
                               `;
@@ -5736,7 +6209,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <!-- Banned List -->
           ${owner && bannedList.length > 0 ? `
             <div class="bg-ivory border border-akane/30 rounded-2xl p-4 sm:p-6 shadow-editorial space-y-3">
-              <h3 class="font-serif text-base font-bold text-akane">🚫 已封鎖／移出名單 (${bannedList.length} 人)</h3>
+              <h3 class="font-serif text-base font-bold text-akane-ink">🚫 已封鎖／移出名單 (${bannedList.length} 人)</h3>
               <p class="text-xs text-stone">名單內的帳號無法再次加入此房間，點擊「解除封鎖」可允許其重新輸入邀請碼加入。</p>
               <div class="divide-y divide-sand">
                 ${bannedList.map(b => `
@@ -5758,6 +6231,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       document.getElementById("btn-copy-invite-link").onclick = () => copyToClipboard(inviteUrl, "已複製完整協作邀請連結！");
       document.getElementById("btn-copy-pure-mobile-link").onclick = () => copyToClipboard(pureMobileUrl, "已複製純淨手機旅伴連結！");
+      const shareInviteLinkBtn = document.getElementById("btn-share-invite-link");
+      if (shareInviteLinkBtn) shareInviteLinkBtn.onclick = () => shareRoomInvite("collab");
 
       const defSel = document.getElementById("sel-default-role");
       if (defSel) defSel.onchange = (e) => updateDefaultRole(e.target.value);
@@ -5838,14 +6313,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   const selected = d.id === activeDoc.id;
                   return `
                     <button data-doc-id="${escapeHtml(d.id)}" class="doc-select-btn w-64 sm:w-72 lg:w-full shrink-0 text-left p-4 rounded-2xl border transition ${selected ? "bg-ivory border-indigo shadow-editorial" : "bg-ivory/60 border-sand hover:bg-ivory"}">
-                      <div class="flex items-center justify-between gap-2 text-[11px]">
-                        <span class="px-2 py-0.5 rounded-full border ${d.verified ? "bg-matcha/15 text-matcha border-matcha/30" : "bg-amber/15 text-amber border-amber/35"}">
+                      <div class="flex items-center justify-between gap-2 text-xs">
+                        <span class="px-2 py-0.5 rounded-full border ${d.verified ? "bg-matcha/15 text-matcha border-matcha/30" : "bg-amber/15 text-amber-ink border-amber/35"}">
                           ${d.verified ? "✓ 已校對" : "⏳ 待校對"}
                         </span>
                         <span class="font-mono text-stone">${d.parsedCount || 0} 筆</span>
                       </div>
                       <div class="mt-2 font-serif font-bold text-sm text-sumi truncate">${escapeHtml(d.title)}</div>
-                      <div class="mt-1 text-[11px] text-stone truncate">匯入者：${escapeHtml(d.importedBy || "旅伴")}</div>
+                      <div class="mt-1 text-xs text-stone truncate">匯入者：${escapeHtml(d.importedBy || "旅伴")}</div>
                     </button>
                   `;
                 }).join("")}
@@ -5928,10 +6403,28 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const panel = root.querySelector(".bottom-sheet-panel");
       if (backdrop) backdrop.style.opacity = "0";
       if (panel) panel.style.transform = "translateY(100%)";
-      setTimeout(() => { root.classList.add("hidden"); root.innerHTML = ""; }, 260);
+      setTimeout(() => { root.classList.add("hidden"); root.innerHTML = ""; deactivateDialogIfNoneOpen(); }, 260);
     }
 
     document.addEventListener("keydown", (e) => {
+      // 讓 role="button" 的卡片區塊可用 Enter / 空白鍵開啟
+      if ((e.key === "Enter" || e.key === " ") && e.target && e.target.matches && e.target.matches('[role="button"][data-sheet-id]')) {
+        e.preventDefault();
+        e.target.click();
+        return;
+      }
+      // 彈窗內 Tab 循環，避免焦點跑到背後的頁面
+      if (e.key === "Tab") {
+        const panel = document.querySelector('#modal-root:not(.hidden) [role="dialog"]') || document.querySelector('#sheet-root:not(.hidden) [role="dialog"]');
+        if (panel) {
+          const f = Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR)).filter(el => el.offsetParent !== null);
+          if (!f.length) { e.preventDefault(); panel.focus(); return; }
+          const firstEl = f[0], lastEl = f[f.length - 1];
+          if (e.shiftKey && (document.activeElement === firstEl || document.activeElement === panel)) { e.preventDefault(); lastEl.focus(); }
+          else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); firstEl.focus(); }
+        }
+        return;
+      }
       if (e.key !== "Escape") return;
       const modal = document.getElementById("modal-root");
       const sheet = document.getElementById("sheet-root");
@@ -5942,6 +6435,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
     // Initial render
     render();
+
+    // Service worker：快取 app shell 與 CDN 資源，手機旅伴才能在沒網路時開啟。
+    // sw.js 需與本檔放在同一個資料夾；找不到或不是 https 時會安靜略過，不影響原本功能。
+    if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => console.info("Service worker 未啟用：", err && err.message));
+      });
+    }
   </script>
 </body>
 </html>
