@@ -260,6 +260,13 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
+<style>
+  /* L3：白字實心茄色按鈕改用較深色，對比達 WCAG AA */
+  .bg-akane.text-white, button.bg-akane, a.bg-akane { background-color: var(--akane-ink) !important; }
+  .hover\:bg-akane-ink:hover { background-color: #8E3817 !important; }
+  /* L2：關閉鈕觸控目標至少 44px */
+  button[aria-label="關閉"] { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+</style>
 </head>
 <body class="washi-bg min-h-screen text-sumi selection:bg-akane/15 selection:text-akane">
 
@@ -607,7 +614,7 @@
                   <input id="custom-cur-code" maxlength="3" placeholder="代碼 如 PHP" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs font-mono uppercase" />
                   <input id="custom-cur-name" placeholder="名稱 如 披索" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs" />
                   <input id="custom-cur-sym" placeholder="符號 如 ₱" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs font-mono" />
-                  <input id="custom-cur-rate" type="number" step="any" min="0.00001" placeholder="1單位≈幾台幣" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs font-mono" />
+                  <input id="custom-cur-rate" type="number" inputmode="decimal" step="any" min="0.00001" placeholder="1單位≈幾台幣" class="min-w-0 px-2.5 py-2 rounded-lg border border-sand bg-ivory text-xs font-mono" />
                 </div>
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <button type="button" id="custom-cur-lookup" class="w-full sm:w-auto px-3 py-2 rounded-lg border border-sand bg-ivory hover:bg-paper text-xs font-medium text-indigo transition">🔍 依代碼自動查詢線上匯率</button>
@@ -1123,11 +1130,21 @@
       ta.remove();
     }
 
+    // 8 碼、32 字元集（約 1.1 兆種），以 crypto 產生；256 可被 32 整除，故取低 5 位元不會有偏差
     function generateRoomCode() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-      let code = "";
-      for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
-      return code;
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, b => chars[b & 31]).join("");
+    }
+
+    function newId(prefix = "it_") {
+      return prefix + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    }
+
+    // H4：LINE / Facebook / Instagram 等內嵌瀏覽器不允許 Google OAuth
+    function isInAppBrowser() {
+      return /Line\/|FBAN|FBAV|Instagram|MicroMessenger|; wv\)/i.test(navigator.userAgent || "");
     }
 
     function getDayDateInfo(startDateStr, dayNum) {
@@ -1486,7 +1503,7 @@
       const icon = { ok: "✓", warn: "⚠️", bad: "✗" };
       const color = { ok: "text-matcha", warn: "text-amber-ink", bad: "text-akane-ink" };
       return `
-        <details id="trip-checks" class="p-4 rounded-2xl bg-ivory border border-sand shadow-editorial" ${(!state.checksCollapsed && issues > 0) || (!state.checksCollapsed && false) ? "open" : ""}>
+        <details id="trip-checks" class="p-4 rounded-2xl bg-ivory border border-sand shadow-editorial" ${(!state.checksCollapsed && issues > 0) ? "open" : ""}>
           <summary class="cursor-pointer text-xs font-bold text-sumi flex items-center justify-between gap-2">
             <span>🧭 行前檢查</span>
             <span class="${issues > 0 ? "text-akane-ink" : "text-matcha"} font-medium">${issues > 0 ? `${issues} 項需注意` : "全部通過"}</span>
@@ -1736,6 +1753,28 @@
     // =========================================================================
     // 8. FIRESTORE OPERATIONS (Strict Security Rules Compliance)
     // =========================================================================
+    // L1/L2：動態補上 label 與輸入框的關聯、分頁列語意（模板每次重繪都會重建，故以 MutationObserver 處理）
+    let a11yUid = 0;
+    function fixA11y() {
+      document.querySelectorAll("label:not([for])").forEach(l => {
+        if (l.querySelector("input,select,textarea")) return;
+        let c = l.nextElementSibling;
+        if (c && !c.matches("input,select,textarea")) c = c.querySelector("input,select,textarea");
+        if (!c) c = l.parentElement && l.parentElement.querySelector("input:not([type=hidden]),select,textarea");
+        if (!c) return;
+        if (!c.id) c.id = "f-" + (c.name || "x") + "-" + (++a11yUid);
+        l.setAttribute("for", c.id);
+      });
+      document.querySelectorAll("button[data-tab]").forEach(b => {
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", /font-bold/.test(b.className) ? "true" : "false");
+        if (b.parentElement && !b.parentElement.hasAttribute("role")) b.parentElement.setAttribute("role", "tablist");
+      });
+    }
+    let a11yTimer = null;
+    new MutationObserver(() => { clearTimeout(a11yTimer); a11yTimer = setTimeout(fixA11y, 50); })
+      .observe(document.body, { childList: true, subtree: true });
+
     async function loadRecentRooms() {
       if (!state.user) return;
       if (state.isDemoMode) { render(); return; }
@@ -1745,14 +1784,14 @@
       const cached = getCachedRooms(state.user.uid);
       const validList = [];
 
-      for (const entry of cached) {
+      const results = await Promise.all(cached.map(async (entry) => {
         try {
           const snap = await getDoc(doc(db, "rooms", entry.roomId));
           if (snap.exists()) {
             const d = snap.data();
             if (Array.isArray(d.bannedUids) && d.bannedUids.includes(state.user.uid)) {
               removeCachedRoom(state.user.uid, entry.roomId);
-              continue;
+              return null;
             }
             const myRole = d.ownerUid === state.user.uid ? "owner" : (d.members?.[state.user.uid]?.role || "viewer");
             const summary = {
@@ -1766,16 +1805,18 @@
               membersCount: Object.keys(d.members || {}).length,
               itemsCount: (d.items || []).length
             };
-            validList.push(summary);
             upsertCachedRoom(state.user.uid, summary);
+            return summary;
           } else {
             removeCachedRoom(state.user.uid, entry.roomId);
+            return null;
           }
         } catch (err) {
           console.warn("讀取單一房間失敗:", entry.roomId, err);
-          validList.push(entry);
+          return entry;
         }
-      }
+      }));
+      validList.push(...results.filter(Boolean));
 
       state.recentRooms = validList;
       state.lobbyLoading = false;
@@ -2079,6 +2120,17 @@
         sanitized = filtered;
       }
 
+      if (!state.isDemoMode) {
+        try {
+          const bytes = new TextEncoder().encode(JSON.stringify({ ...state.room, ...sanitized })).length;
+          if (bytes > 1000000) {
+            showToast(`房間資料已達 ${(bytes / 1024).toFixed(0)} KB，超過 Firestore 單一文件 1 MiB 上限，無法儲存。請刪除部分原始筆記（rawDocs）或行程。`, "error");
+            return;
+          }
+          if (bytes > 800000) showToast(`房間資料已達 ${(bytes / 1024).toFixed(0)} KB，接近 1 MiB 上限，建議清理原始筆記。`, "warn");
+        } catch (_) {}
+      }
+
       if (state.isDemoMode) {
         state.room = { ...state.room, ...sanitized };
         if (state.roomId) { state.demoRoomsMap[state.roomId] = state.room; saveDemoRooms(); }
@@ -2170,6 +2222,12 @@
     // =========================================================================
     async function handleGoogleLogin() {
       state.authError = null;
+      if (isInAppBrowser()) {
+        try { await navigator.clipboard.writeText(location.href); } catch (_) {}
+        state.authError = "偵測到您正在 LINE／Facebook 等內嵌瀏覽器，Google 不允許在此登入。已嘗試複製連結，請改用 Safari 或 Chrome 開啟（可點右上角「⋯」→「以瀏覽器開啟」，或貼上連結）。";
+        render();
+        return;
+      }
       render();
       try {
         await signInWithPopup(auth, googleProvider);
@@ -2739,7 +2797,7 @@
                 <span id="cr-rate-badge" class="text-xs px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">查詢線上匯率中…</span>
               </div>
               <div class="flex flex-col sm:flex-row gap-2">
-                <input id="cr-rate" name="exchangeRate" type="number" step="0.00001" min="0.00001" required value="0.215" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-ivory text-sm font-mono" />
+                <input id="cr-rate" name="exchangeRate" type="number" inputmode="decimal" step="0.00001" min="0.00001" required value="0.215" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-ivory text-sm font-mono" />
                 <button type="button" id="cr-fetch-btn" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition whitespace-nowrap">🔄 立即查詢最新匯率</button>
               </div>
             </div>
@@ -2898,7 +2956,7 @@
                 </span>
               </div>
               <div class="flex flex-col sm:flex-row gap-2">
-                <input id="rs-rate" name="exchangeRate" type="number" step="0.00001" min="0.00001" ${dis} required value="${rate}" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-ivory text-sm font-mono disabled:opacity-65" />
+                <input id="rs-rate" name="exchangeRate" type="number" inputmode="decimal" step="0.00001" min="0.00001" ${dis} required value="${rate}" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-ivory text-sm font-mono disabled:opacity-65" />
                 ${owner ? `<button type="button" id="rs-fetch-btn" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition whitespace-nowrap">🔄 立即查詢最新匯率</button>` : ""}
               </div>
             </div>
@@ -3136,7 +3194,7 @@
               <select id="item-cur" name="costCurrency" data-fav-currency-select="1" data-prev-val="${escapeHtml(data.costCurrency)}" class="w-full sm:w-48 min-w-0 px-2.5 py-2.5 rounded-xl border border-sand bg-ivory text-xs font-medium">
                 ${buildFavoriteCurrencyOptionsHtml(data.costCurrency, true, false)}
               </select>
-              <input id="item-cost" name="cost" type="number" min="0" step="any" value="${data.cost}" class="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-mono font-bold" />
+              <input id="item-cost" name="cost" type="number" inputmode="decimal" min="0" step="any" value="${data.cost}" class="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-mono font-bold" />
             </div>
             <div id="item-twd-preview" class="text-xs font-mono text-indigo text-right"></div>
           </div>
@@ -3268,9 +3326,11 @@
         if (!canEditDay(targetDay)) {
           return showToast(`Day ${targetDay} 已被主控者鎖定，請選擇有權限的日期`, "warn");
         }
+        const stT = fd.get("startTime"), enT = fd.get("endTime");
+        if (stT && enT && enT < stT && !confirm("結束時間早於開始時間。要視為跨午夜（隔天結束）嗎？\n按「取消」可返回修改。")) return;
         const selectedCur = (fd.get("costCurrency") || "TWD").toUpperCase();
         const updated = {
-          id: isEdit ? item.id : "it_" + Date.now().toString(36),
+          id: isEdit ? item.id : newId("it_"),
           day: targetDay,
           startTime: fd.get("startTime"),
           endTime: fd.get("endTime"),
@@ -3453,7 +3513,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                           <select data-pidx="${idx}" data-fav-currency-select="1" data-prev-val="${escapeHtml(it.costCurrency)}" data-compact="1" class="imp-row-cur px-2 py-1 rounded-lg border border-sand bg-washi text-xs font-medium">
                             ${buildFavoriteCurrencyOptionsHtml(it.costCurrency, true, true)}
                           </select>
-                          <input data-pidx="${idx}" type="number" min="0" step="any" value="${it.cost}" class="imp-row-cost flex-1 sm:w-28 min-w-0 px-2.5 py-1 rounded-lg border border-sand bg-washi font-mono text-xs font-bold" />
+                          <input data-pidx="${idx}" type="number" inputmode="decimal" min="0" step="any" value="${it.cost}" class="imp-row-cost flex-1 sm:w-28 min-w-0 px-2.5 py-1 rounded-lg border border-sand bg-washi font-mono text-xs font-bold" />
                         </div>
                         <div class="font-mono text-xs text-stone text-right">
                           ${it.cost > 0 && it.costCurrency !== baseCur ? `≈ ${formatMoney(inBase, baseCur)}` : (it.cost > 0 ? `本位幣 ${formatMoney(it.cost, baseCur)}` : "")}
@@ -3527,7 +3587,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             const finalSkipped = parsed.filter(it => !canEditDay(it.day));
             if (finalPermitted.length === 0) return;
 
-            const docId = "doc_" + Date.now().toString(36);
+            const docId = newId("doc_");
             const newDoc = {
               id: docId,
               title,
@@ -3821,13 +3881,28 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           }
           const maxDays = Number(state.room.daysCount || 5);
           const validItems = parsed.items
-            .map(it => ({
-              ...it,
-              id: it.id || ("it_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 5)),
-              day: Math.max(1, Math.min(Number(it.day || 1), maxDays)),
-              cost: Number(it.cost ?? it.costJpy ?? 0),
-              costCurrency: getItemCurrency(it, state.room)
-            }))
+            .slice(0, 500)
+            .filter(it => it && typeof it === "object")
+            .map(it => {
+              const str = (v, n) => String(v ?? "").slice(0, n);
+              const cost = Number(it.cost ?? it.costJpy ?? 0);
+              return {
+                id: newId("it_"),
+                day: Math.max(1, Math.min(Number(it.day || 1), maxDays)),
+                startTime: /^\d{2}:\d{2}$/.test(it.startTime || "") ? it.startTime : "",
+                endTime: /^\d{2}:\d{2}$/.test(it.endTime || "") ? it.endTime : "",
+                title: str(it.title, 200),
+                location: str(it.location, 300),
+                category: str(it.category, 30),
+                status: str(it.status, 30),
+                bookingRef: str(it.bookingRef, 100),
+                notes: str(it.notes, 2000),
+                cost: Number.isFinite(cost) && cost >= 0 ? cost : 0,
+                costCurrency: getItemCurrency(it, state.room),
+                checked: false,
+                sourceDocId: null
+              };
+            })
             .filter(it => canEditDay(it.day));
 
           if (validItems.length === 0) {
@@ -4853,7 +4928,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="text-xl shrink-0">⛩️</span>
               <span class="font-serif font-bold text-base sm:text-lg tracking-tight truncate">旅行手帳 TabiNote</span>
-              ${state.isDemoMode ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber/15 text-amber-ink border border-amber/30 font-medium shrink-0">單機預覽</span>` : ""}
+              ${state.isDemoMode ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber/15 text-amber-ink border border-amber/30 font-medium shrink-0" title="行程只存在這台裝置的瀏覽器；清除瀏覽資料或換裝置就會消失，請定期匯出 JSON 備份">單機預覽・僅存此裝置</span>` : ""}
             </div>
             <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
               <div class="hidden sm:flex items-center gap-2 text-xs text-stone">
