@@ -264,6 +264,8 @@
   /* L3：白字實心茄色按鈕改用較深色，對比達 WCAG AA */
   .bg-akane.text-white, button.bg-akane, a.bg-akane { background-color: var(--akane-ink) !important; }
   .hover\:bg-akane-ink:hover { background-color: var(--akane-ink-hover) !important; }
+  /* 上面的 !important 會蓋掉 hover:bg-akane/90，補回實心茄色按鈕的 hover 變色 */
+  button.bg-akane:not(:disabled):hover, a.bg-akane:hover { background-color: var(--akane-ink-hover) !important; }
   :root { --akane-ink-hover: #8E3817; }
   /* L2：關閉鈕觸控目標至少 44px */
   button[aria-label="關閉"] { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
@@ -363,6 +365,11 @@
     };
     const CURRENCY_LIST = Object.values(CURRENCIES);
 
+    // 自訂幣別的名稱／符號會被放進多處 HTML（含離線單檔），在來源端一次移除會破壞標記的字元
+    function cleanCurrencyText(v) {
+      return String(v ?? "").replace(/[<>&"'`\\]/g, "").trim().slice(0, 12);
+    }
+
     // Live rates table: 1 unit of [code] = X TWD
     const ratesToTwd = {};
     let latestWorldRatesFromTwd = {};
@@ -387,8 +394,8 @@
             if (!CURRENCIES[code]) {
               CURRENCIES[code] = {
                 code,
-                name: c.name || code,
-                symbol: c.symbol || (code + " "),
+                name: cleanCurrencyText(c.name) || code,
+                symbol: cleanCurrencyText(c.symbol) || (code + " "),
                 defaultToTwd: Number(c.defaultToTwd) > 0 ? Number(c.defaultToTwd) : 1,
                 decimals: Number(c.decimals ?? 2),
                 quick: [10, 50, 100],
@@ -460,8 +467,8 @@
       const safeRate = numericRate > 0 ? numericRate : 1;
       const entry = {
         code: upper,
-        name: (name || upper).trim(),
-        symbol: (symbol || (upper + " ")).trim() || (upper + " "),
+        name: cleanCurrencyText(name) || upper,
+        symbol: cleanCurrencyText(symbol) || (upper + " "),
         defaultToTwd: safeRate,
         decimals: safeRate < 0.1 ? 0 : 2,
         quick: [10, 50, 100],
@@ -1197,12 +1204,16 @@
         const list = byDay[dayStr].slice().sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
         for (let i = 0; i < list.length; i++) {
           const a = list[i];
-          const aS = timeToMinutes(a.startTime), aE = timeToMinutes(a.endTime);
+          const aS = timeToMinutes(a.startTime);
+          let aE = timeToMinutes(a.endTime);
           if (aS === null || aE === null) continue;
+          if (aE < aS) aE += 1440;   // 跨午夜
           for (let j = i + 1; j < list.length; j++) {
             const b = list[j];
-            const bS = timeToMinutes(b.startTime), bE = timeToMinutes(b.endTime);
+            const bS = timeToMinutes(b.startTime);
+            let bE = timeToMinutes(b.endTime);
             if (bS === null || bE === null) continue;
+            if (bE < bS) bE += 1440;   // 跨午夜
             if (aS < bE && bS < aE) conflicts.push({ day: Number(dayStr), a, b });
           }
         }
@@ -1214,9 +1225,13 @@
     function itemEffectiveRange(it) {
       const s = timeToMinutes(it.startTime);
       if (s === null) return null;
-      const e = timeToMinutes(it.endTime);
-      const explicit = e !== null && e > s;
-      return { s, e: explicit ? e : s + (DEFAULT_DURATION_MINS[normalizeCategory(it.category)] || 60), explicit };
+      const rawE = timeToMinutes(it.endTime);
+      // 結束時間早於開始時間 → 跨午夜（與 openItemModal、.ics 匯出一致）
+      const explicit = rawE !== null && rawE !== s;
+      const e = explicit
+        ? (rawE < s ? rawE + 1440 : rawE)
+        : s + (DEFAULT_DURATION_MINS[normalizeCategory(it.category)] || 60);
+      return { s, e, explicit };
     }
 
     // =========================================================================
@@ -1571,6 +1586,12 @@
       const localMap = getLocalCheckedMap(state.roomId);
       return item.id in localMap ? Boolean(localMap[item.id]) : Boolean(item.checked);
     }
+    // 有編輯權限的角色離線蓋章後，本機暫存與伺服器不同＝尚未同步給旅伴
+    function hasPendingCheckSync(item) {
+      if (!state.roomId || getMyRole() === "viewer" || !canEditDay(item.day)) return false;
+      const localMap = getLocalCheckedMap(state.roomId);
+      return item.id in localMap && Boolean(localMap[item.id]) !== Boolean(item.checked);
+    }
     // 可編輯的項目上，本機暫存一旦與伺服器一致就清掉，避免之後別人改了狀態卻被本機覆寫蓋住
     function pruneLocalChecked(room) {
       if (!state.roomId || !room) return;
@@ -1804,7 +1825,31 @@
 
     async function loadRecentRooms() {
       if (!state.user) return;
-      if (state.isDemoMode) { render(); return; }
+      if (state.isDemoMode) {
+        // 返回大廳時依 demoRoomsMap 重新同步卡片的標題／天數／行程筆數（保留原本排序，已刪除的房間移除）
+        const map = state.demoRoomsMap || {};
+        const summarize = (id, rm) => ({
+          roomId: id,
+          title: rm.title,
+          subtitle: rm.subtitle,
+          startDate: rm.startDate,
+          daysCount: rm.daysCount,
+          currency: rm.currency,
+          role: "owner",
+          membersCount: Object.keys(rm.members || {}).length,
+          itemsCount: (rm.items || []).length
+        });
+        const seen = new Set();
+        const next = [];
+        (state.recentRooms || []).forEach(r => {
+          const rm = map[r.roomId];
+          if (rm && !seen.has(r.roomId)) { next.push({ ...r, ...summarize(r.roomId, rm) }); seen.add(r.roomId); }
+        });
+        Object.keys(map).forEach(id => { if (!seen.has(id)) next.push(summarize(id, map[id])); });
+        state.recentRooms = next;
+        render();
+        return;
+      }
       state.lobbyLoading = true;
       render();
 
@@ -2624,7 +2669,7 @@
             const cleanNotes = notesRaw.replace(/(?:預約代號|訂位代號)[：:\s]*(?:無|[A-Z0-9-]{3,18})[；;，,\s]*/i, "").trim();
 
             parsed.push({
-              id: "it_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6),
+              id: newId("it_"),
               day: currentDay,
               startTime,
               endTime,
@@ -2673,7 +2718,7 @@
         if (title.length > 40) title = title.slice(0, 40) + "…";
 
         parsed.push({
-          id: "it_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6),
+          id: newId("it_"),
           day: currentDay,
           startTime,
           endTime,
@@ -2775,9 +2820,15 @@
     }
 
     function currencyOptionsHtml(selectedCode) {
-      return Object.values(CURRENCIES).map(c =>
-        `<option value="${c.code}" ${c.code === selectedCode ? "selected" : ""}>${c.code} - ${c.name} (${c.symbol.trim()})</option>`
-      ).join("");
+      const code = String(selectedCode || "JPY").toUpperCase();
+      const opts = Object.values(CURRENCIES).map(c =>
+        `<option value="${escapeHtml(c.code)}" ${c.code === code ? "selected" : ""}>${escapeHtml(c.code)} - ${escapeHtml(c.name)} (${escapeHtml(c.symbol.trim())})</option>`
+      );
+      // 房間使用了本機沒有的自訂幣別時補上保留選項，避免 <select> 退回第一項（TWD）後被儲存覆寫
+      if (!CURRENCIES[code]) {
+        opts.unshift(`<option value="${escapeHtml(code)}" selected>${escapeHtml(code)} - 自訂幣別（保留目前設定）</option>`);
+      }
+      return opts.join("");
     }
 
     // Create Room Modal
@@ -3139,10 +3190,17 @@
             return;
           }
 
-          closeModal();
-          state.convCurrency = updatePayload.currency;
-          state.convRate = updatePayload.exchangeRate;
-          await safeUpdateRoom(updatePayload, "房間設定已儲存並即時同步！");
+          // 寫入成功才關閉彈窗並套用換算器設定；失敗時保留表單內容
+          if (e.target.dataset.saving === "1") return;
+          e.target.dataset.saving = "1";
+          const ok = await safeUpdateRoom(updatePayload, "房間設定已儲存並即時同步！");
+          e.target.dataset.saving = "";
+          if (ok) {
+            state.convCurrency = updatePayload.currency;
+            state.convRate = updatePayload.exchangeRate;
+            closeModal();
+            render();
+          }
         };
 
         document.getElementById("rs-del-btn").onclick = async () => {
@@ -3411,8 +3469,12 @@
         } else {
           items.push(updated);
         }
-        closeModal();
-        await safeUpdateRoom({ items }, isEdit ? "行程已更新並同步" : "已新增行程並同步");
+        // 寫入成功才關閉彈窗；版本衝突／斷線時保留表單內容，讓使用者可以再按一次儲存
+        if (e.target.dataset.saving === "1") return;
+        e.target.dataset.saving = "1";
+        const ok = await safeUpdateRoom({ items }, isEdit ? "行程已更新並同步" : "已新增行程並同步");
+        e.target.dataset.saving = "";
+        if (ok) closeModal();
       };
     }
 
@@ -3573,7 +3635,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                           </select>
                           <input data-pidx="${idx}" type="number" inputmode="decimal" min="0" step="any" value="${it.cost}" class="imp-row-cost flex-1 sm:w-28 min-w-0 px-2.5 py-1 rounded-lg border border-sand bg-washi font-mono text-xs font-bold" />
                         </div>
-                        <div class="font-mono text-xs text-stone text-right">
+                        <div class="imp-row-base-preview font-mono text-xs text-stone text-right">
                           ${it.cost > 0 && it.costCurrency !== baseCur ? `≈ ${formatMoney(inBase, baseCur)}` : (it.cost > 0 ? `本位幣 ${formatMoney(it.cost, baseCur)}` : "")}
                         </div>
                       </div>
@@ -3623,11 +3685,21 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             };
           });
 
+          // 只在原地更新該列折算文字，不重建 DOM：否則改完金額直接點「確認匯入」時，
+          // 失焦先觸發重繪、銷毀舊按鈕，第一次 click 會被吞掉
           body.querySelectorAll(".imp-row-cost").forEach(inp => {
-            inp.onchange = () => {
+            inp.oninput = () => {
               const i = Number(inp.dataset.pidx);
               parsed[i].cost = Number(inp.value) || 0;
-              renderImportPreview();
+              const previewNode = inp.closest(".p-3")?.querySelector(".imp-row-base-preview");
+              if (previewNode) {
+                const inBase = convertAmountToBase(parsed[i].cost, parsed[i].costCurrency, state.room);
+                previewNode.textContent = parsed[i].cost > 0
+                  ? (parsed[i].costCurrency !== baseCur
+                      ? `≈ ${formatMoney(inBase, baseCur)}`
+                      : `本位幣 ${formatMoney(parsed[i].cost, baseCur)}`)
+                  : "";
+              }
             };
           });
 
@@ -3657,11 +3729,16 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             };
             const linkedItems = finalPermitted.map(it => ({ ...it, sourceDocId: docId }));
 
-            closeModal();
-            await safeUpdateRoom({
+            // 寫入成功才關閉彈窗；失敗時保留預覽內容，不必重貼原文
+            const confirmBtn = document.getElementById("imp-confirm");
+            if (confirmBtn.dataset.saving === "1") return;
+            confirmBtn.dataset.saving = "1";
+            const ok = await safeUpdateRoom({
               items: [...(state.room.items || []), ...linkedItems],
               rawDocs: [newDoc, ...(state.room.rawDocs || [])]
             }, `✨ 成功匯入 ${linkedItems.length} 筆行程${finalSkipped.length ? `（已自動略過 ${finalSkipped.length} 筆鎖定日期項目）` : ""}！`);
+            confirmBtn.dataset.saving = "";
+            if (ok) closeModal();
           };
         }
 
@@ -3670,7 +3747,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
 
     // Mobile Bottom Sheet Detail Drawer (with safe-area & scrollable height)
+    let sheetCloseTimer = null;
     function openItemBottomSheet(item) {
+      // 260ms 內重新開啟時，取消上一次關閉動畫的清空動作，避免新抽屜被清掉
+      clearTimeout(sheetCloseTimer);
+      sheetCloseTimer = null;
       const itemCur = getItemCurrency(item, state.room);
       const base = getRoomBaseCurrency(state.room);
       const cost = getItemCost(item);
@@ -3692,6 +3773,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   <span class="font-mono font-bold text-indigo bg-indigo/10 px-2 py-0.5 rounded">Day ${item.day} · ${di.short}</span>
                   <span class="font-mono text-stone">${item.startTime} – ${item.endTime}</span>
                   <span class="px-2 py-0.5 rounded border text-xs ${cat.badge}">${cat.icon} ${cat.label}</span>
+                  ${hasPendingCheckSync(item) ? `<span class="px-2 py-0.5 rounded text-xs bg-amber/15 text-amber-ink border border-amber/40 font-medium">⏳ 待同步</span>` : ""}
                 </div>
                 <h3 class="mt-2 font-serif text-xl font-bold text-sumi leading-snug break-words">${escapeHtml(item.title)}</h3>
               </div>
@@ -3805,7 +3887,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const bEndMins = timeToMinutes(conflict.b.endTime);
       if (aEndMins === null || bStartMins === null || bEndMins === null) return;
 
-      const duration = Math.max(30, bEndMins - bStartMins);
+      const rawDur = bEndMins < bStartMins ? (bEndMins + 1440 - bStartMins) : (bEndMins - bStartMins);
+      const duration = Math.max(30, rawDur);
       const newStart = minutesToTime(aEndMins);
       const newEnd = minutesToTime(aEndMins + duration);
 
@@ -3825,8 +3908,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         render();
         return;
       }
-      // 以「畫面上目前顯示的狀態」為準再反轉（可能含離線時留下的本機暫存）
-      const nextChecked = !isItemChecked(target);
+      // 離線時留下的本機暫存（與伺服器不同）＝尚未同步的打卡：連線後點擊直接推送該暫存值，不再反轉；
+      // 否則以「畫面上目前顯示的狀態」為準再反轉
+      const localMap = getLocalCheckedMap(state.roomId);
+      const hasUnsyncedLocal = itemId in localMap && Boolean(localMap[itemId]) !== Boolean(target.checked);
+      const nextChecked = hasUnsyncedLocal ? Boolean(localMap[itemId]) : !isItemChecked(target);
       const items = (state.room.items || []).map(it => it.id === itemId ? { ...it, checked: nextChecked } : it);
       if (nextChecked) state.lastStampedId = itemId;
       const saved = await safeUpdateRoom({ items });
@@ -3946,7 +4032,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               const cost = Number(it.cost ?? it.costJpy ?? 0);
               return {
                 id: newId("it_"),
-                day: Math.max(1, Math.min(Number(it.day || 1), maxDays)),
+                day: Number.isFinite(Number(it.day)) ? Math.max(1, Math.min(Math.trunc(Number(it.day)), maxDays)) : 1,
                 startTime: /^\d{2}:\d{2}$/.test(it.startTime || "") ? it.startTime : "",
                 endTime: /^\d{2}:\d{2}$/.test(it.endTime || "") ? it.endTime : "",
                 title: str(it.title, 200),
@@ -3971,11 +4057,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             `偵測到 ${validItems.length} 筆可匯入行程。要將這些行程「附加合併」至目前行程中嗎？`,
             `確認合併 ${validItems.length} 筆行程`,
             async () => {
-              const stamped = validItems.map(it => ({
-                ...it,
-                id: "it_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6)
-              }));
-              await safeUpdateRoom({ items: [...(state.room.items || []), ...stamped] }, `已成功合併匯入 ${stamped.length} 筆備份行程！`);
+              // id 沿用上方 newId("it_") 產生的值（UUID），不再用 4 碼亂數覆寫以免撞號
+              await safeUpdateRoom({ items: [...(state.room.items || []), ...validItems] }, `已成功合併匯入 ${validItems.length} 筆備份行程！`);
             }
           );
         } catch (err) {
@@ -5102,7 +5185,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <div class="flex items-center gap-1.5">
                   <span class="text-xs font-mono px-2 py-0.5 rounded-full bg-matcha/15 text-matcha border border-matcha/30 font-bold">📲 純淨手機旅伴</span>
                   <span class="font-mono text-xs text-stone">${escapeHtml(state.roomId)}</span>
-                  ${!state.isDemoMode ? `<span class="inline-block w-2 h-2 rounded-full bg-matcha animate-pulse" title="雲端即時同步中"></span>` : ""}
+                  ${renderSyncPill()}
                 </div>
                 <h1 class="font-serif font-bold text-base sm:text-lg text-sumi truncate mt-0.5">${escapeHtml(r.title)}</h1>
               </div>
@@ -5121,6 +5204,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         document.getElementById("btn-pm-download").onclick = () => downloadOfflineMobileCompanionHtml(r);
         document.getElementById("btn-exit-pure-mobile").onclick = () => {
           state.isPureMobileMode = false;
+          // 桌機雙欄版右側已固定顯示換算器，避免左欄也停在「匯率換算」分頁造成重複
+          if (state.viewportTier === "desktop" && state.mobileSubView === "converter") {
+            state.mobileSubView = "itinerary";
+          }
           const cleanUrl = `${window.location.origin}${window.location.pathname}`;
           window.history.replaceState({}, "", cleanUrl);
           render();
@@ -5986,6 +6073,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                             <div data-sheet-id="${escapeHtml(it.id)}" role="button" tabindex="0" aria-label="查看「${escapeHtml(it.title)}」詳情${timeStatus ? `（${timeStatus}）` : ""}" class="sheet-trigger cursor-pointer rounded-lg">
                               <div class="flex flex-wrap items-center gap-1.5 text-xs">
                                 ${isNext ? `<span class="px-2 py-0.5 rounded text-xs bg-akane text-white font-bold">下一站</span>` : ""}
+                                ${hasPendingCheckSync(it) ? `<span class="px-2 py-0.5 rounded text-xs bg-amber/15 text-amber-ink border border-amber/40 font-medium" title="本機已打卡但尚未同步給旅伴，連線後再點一次即可推送">⏳ 待同步</span>` : ""}
                                 <span class="px-2 py-0.5 rounded border text-xs ${cat.badge}">${cat.icon} ${cat.label}</span>
                                 ${it.bookingRef ? `<span class="font-mono text-xs text-indigo bg-paper px-1.5 py-0.5 rounded border border-sand">#${escapeHtml(it.bookingRef)}</span>` : ""}
                                 ${cost > 0 ? `<span class="font-mono text-xs text-stone bg-washi px-1.5 py-0.5 rounded border border-sand">${formatMoney(cost, itemCur)}</span>` : ""}
@@ -6573,7 +6661,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const panel = root.querySelector(".bottom-sheet-panel");
       if (backdrop) backdrop.style.opacity = "0";
       if (panel) panel.style.transform = "translateY(100%)";
-      setTimeout(() => { root.classList.add("hidden"); root.innerHTML = ""; deactivateDialogIfNoneOpen(); }, 260);
+      clearTimeout(sheetCloseTimer);
+      sheetCloseTimer = setTimeout(() => {
+        sheetCloseTimer = null;
+        root.classList.add("hidden");
+        root.innerHTML = "";
+        deactivateDialogIfNoneOpen();
+      }, 260);
     }
 
     document.addEventListener("keydown", (e) => {
@@ -6585,7 +6679,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       }
       // 彈窗內 Tab 循環，避免焦點跑到背後的頁面
       if (e.key === "Tab") {
-        const panel = document.querySelector('#modal-root:not(.hidden) [role="dialog"]') || document.querySelector('#sheet-root:not(.hidden) [role="dialog"]');
+        // 常用幣別管理浮層掛在 body 上、層級最高，Tab 循環要限制在它裡面
+        const panel = document.getElementById("fav-currency-overlay") || document.querySelector('#modal-root:not(.hidden) [role="dialog"]') || document.querySelector('#sheet-root:not(.hidden) [role="dialog"]');
         if (panel) {
           const f = Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR)).filter(el => el.offsetParent !== null);
           if (!f.length) { e.preventDefault(); panel.focus(); return; }
@@ -6596,6 +6691,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         return;
       }
       if (e.key !== "Escape") return;
+      // 常用幣別管理浮層掛在 body 上、層級最高，優先關閉它
+      const favOverlay = document.getElementById("fav-currency-overlay");
+      if (favOverlay) { favOverlay.remove(); return; }
       const modal = document.getElementById("modal-root");
       const sheet = document.getElementById("sheet-root");
       if (modal && !modal.classList.contains("hidden")) { closeModal(); return; }

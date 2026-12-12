@@ -7,16 +7,21 @@
  * 安裝時也會預先快取主頁面本身（sw.js 所在資料夾），第一次載入後即使馬上離線也能開啟。
  * 更新 app 後請把 VERSION 加一，舊快取會在 activate 時清掉。
  */
-const VERSION = "v3";
+const VERSION = "v5";
 const SHELL_CACHE = `tabinote-shell-${VERSION}`;
 const ASSET_CACHE = `tabinote-assets-${VERSION}`;
 
-const PRECACHE_ASSETS = [
-  "https://cdn.tailwindcss.com/",
-  "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
+// 必要核心：Firebase ES module。任何一個預載失敗就中止安裝，保留舊版可用的 SW 與快取
+const CRITICAL_PRECACHE = [
   "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js",
   "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js",
-  "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js",
+  "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"
+];
+
+// 選配資源：失敗不影響安裝（之後由 fetch 事件的 stale-while-revalidate 補進快取）
+const OPTIONAL_PRECACHE = [
+  "https://cdn.tailwindcss.com/",
+  "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
   "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700;900&display=swap"
 ];
 
@@ -29,30 +34,50 @@ const STATIC_HOSTS = new Set([
   "fonts.gstatic.com"
 ]);
 
+// 若回應經過重導向（res.redirected），直接放進快取再回給「導覽請求」會被瀏覽器拒絕
+// （Response served by service worker has redirections）。存入前先重建一份不帶旗標的回應。
+async function stripRedirect(res) {
+  if (!res || !res.redirected) return res;
+  return new Response(await res.clone().arrayBuffer(), {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers
+  });
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const assets = await caches.open(ASSET_CACHE);
-    // 預先快取主頁面：sw.js 與 HTML 放同一資料夾，scope 即該資料夾（網址結尾 /）；
-    // 同時嘗試 index.html，涵蓋「直接開 /index.html」的情況。找不到（404）就略過，不影響安裝。
     const shell = await caches.open(SHELL_CACHE);
+
+    // 1) 必要核心：<script type="module"> 的 import 一律是 CORS 請求，
+    //    快取 no-cors 的 opaque response 會讓模組載入失敗，所以只用 mode: "cors"，失敗就丟錯中止安裝。
+    await Promise.all(CRITICAL_PRECACHE.map(async (url) => {
+      const res = await fetch(new Request(url, { mode: "cors" }));
+      if (!res || !res.ok) throw new Error(`Critical asset failed: ${url}`);
+      await assets.put(url, res);
+    }));
+
+    // 2) 主頁面：sw.js 與 HTML 放同一資料夾，scope 即該資料夾（網址結尾 /）；
+    //    同時嘗試 index.html，涵蓋「直接開 /index.html」的情況。找不到（404）就略過，
+    //    之後每次線上導覽成功都會自動寫入 SHELL_CACHE。
     const scope = self.registration.scope;
     await Promise.allSettled([scope, new URL("./index.html", scope).href].map(async (url) => {
       const res = await fetch(new Request(url, { cache: "reload" }));
-      if (res && res.ok) await shell.put(url, res);
+      if (res && res.ok) await shell.put(url, await stripRedirect(res));
     }));
-    // 先用 cors 預載：<script type="module"> 的 import 一律是 CORS 請求，
-    // 若快取的是 no-cors 的 opaque response，模組會載入失敗（Firebase 整個壞掉，無法同步）。
-    // 只有非模組資源（Tailwind、字型 CSS）才允許退回 no-cors。
-    await Promise.allSettled(PRECACHE_ASSETS.map(async (url) => {
+
+    // 3) 選配資源：只有非模組資源（Tailwind、字型 CSS、html2pdf）才允許退回 no-cors
+    await Promise.allSettled(OPTIONAL_PRECACHE.map(async (url) => {
       let res;
       try {
         res = await fetch(new Request(url, { mode: "cors" }));
       } catch (err) {
-        if (url.includes("/firebasejs/")) throw err;
         res = await fetch(new Request(url, { mode: "no-cors" }));
       }
       if (res && (res.ok || res.type === "opaque")) await assets.put(url, res);
     }));
+
     await self.skipWaiting();
   })());
 });
@@ -70,6 +95,8 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+  // 只處理 http(s)：blob:（動態 PWA manifest）等協定的 origin 會等於網站來源，需先排除
+  if (url.protocol !== "http:" && url.protocol !== "https:") return;
   const sameOrigin = url.origin === self.location.origin;
   if (!sameOrigin && !STATIC_HOSTS.has(url.hostname)) return;
 
@@ -81,7 +108,7 @@ self.addEventListener("fetch", (event) => {
         // no-cache：每次都向伺服器驗證，避免 GitHub Pages 的 HTTP 快取讓部分裝置長時間停在舊版程式
         const res = await fetch(req, { cache: "no-cache" });
         // cache.put 包進 waitUntil：頁面載入完成、回應已交出後，寫入仍會完成，不會被中途終止
-        if (res && res.ok) event.waitUntil(cache.put(req.url.split("?")[0], res.clone()).catch(() => {}));
+        if (res && res.ok) event.waitUntil(stripRedirect(res.clone()).then((clean) => cache.put(req.url.split("?")[0], clean)).catch(() => {}));
         return res;
       } catch (err) {
         const cached = (await cache.match(req.url.split("?")[0])) ||
@@ -109,7 +136,8 @@ self.addEventListener("fetch", (event) => {
     }
     const network = fetch(req).then(async (res) => {
       // 背景更新也包進 waitUntil（見下方）：先回傳快取給頁面，SW 不會在更新完成前被終止
-      if (res && (res.ok || res.type === "opaque")) await cache.put(req, res.clone());
+      // CORS 請求不應快取 opaque 回應（讀取時反正會被丟掉）
+      if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) await cache.put(req, res.clone());
       return res;
     }).catch(() => null);
     event.waitUntil(network);
