@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="TabiNote 旅伴" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#FAF8F5" />
-  <title>旅行手帳 TabiNote</title>
+  <title>旅行手帳 TabiNote — 全球自由行智慧行程規劃與手機旅伴</title>
 
   <!-- Google Fonts: Noto Serif TC, Noto Sans TC, DM Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -4327,7 +4327,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       const safeJson = safeJsonForScript(payload);
 
-      // 與線上版共用的純函式（移動區間、今日路線、.ics），原封不動帶進離線單檔，避免兩邊邏輯分岔
+      // 與線上版共用的純函式（移動區間、今日路線），原封不動帶進離線單檔，避免兩邊邏輯分岔
       const sharedHelpersJs = [
         `const DEFAULT_DURATION_MINS = ${safeJsonForScript(DEFAULT_DURATION_MINS)};`,
         `const TRANSIT_TIGHT_MINS = ${TRANSIT_TIGHT_MINS};`,
@@ -4335,7 +4335,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         `const TRANSIT_MODE_RULES = ${safeJsonForScript(TRANSIT_MODE_RULES)};`,
         `const CATEGORY_META = ${safeJsonForScript(Object.fromEntries(Object.entries(CATEGORY_META).map(([k, v]) => [k, { label: v.label, icon: v.icon }])))};`,
         timeToMinutes, normalizeCategory, itemEffectiveRange, inferTransitMode, transitBetween,
-        computeTransitSegments, formatTransitMins, describeTransit, buildDayRouteUrls, icsEscape, icsFold, buildIcsCalendar
+        computeTransitSegments, formatTransitMins, describeTransit, buildDayRouteUrls
       ].map(x => (typeof x === "function" ? x.toString() : x)).join("\n");
 
       return `<!DOCTYPE html>
@@ -4656,21 +4656,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); firstEl.focus(); }
     });
 
-    function downloadIcs(day) {
-      const parts = String(DATA.startDate || "").split("-");
-      if (parts.length !== 3 || parts.some(x => Number.isNaN(Number(x)))) { showToast("尚未設定出發日期，無法匯出行事曆"); return; }
-      const ics = buildIcsCalendar(DATA, day);
-      if (!ics) { showToast("沒有可匯出的行程"); return; }
-      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const safeTitle = String(DATA.title || "TabiNote").replace(/[\\/:*?"<>|\\s]+/g, "_");
-      a.href = url;
-      a.download = "TabiNote_" + safeTitle + "_" + (day === null ? "全行程" : "Day" + day) + ".ics";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(day === null ? "已產生整趟行程行事曆檔" : "已產生 Day " + day + " 行事曆檔");
-    }
 
     async function fetchLiveConvRate() {
       const base = DATA.baseCurrency || "TWD";
@@ -4716,17 +4701,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         }).join("");
         const di = dayInfo(activeDay);
         const dayItems = DATA.items.filter(it => Number(it.day) === activeDay).sort((a, b) => toMins(a.startTime) - toMins(b.startTime));
+        const routeUrls = buildDayRouteUrls(dayItems);
         contentHtml = \`
           <div class="days-row">\${daysRow}</div>
           <div class="day-sub">
             <span class="serif" style="font-weight:700;">\${di.full}</span>
             <span class="mono" style="color:var(--stone);">共 \${dayItems.length} 項</span>
           </div>
-          <div class="tools" role="group" aria-label="當日工具">
-            \${buildDayRouteUrls(dayItems).map(ru => \`<a class="btn btn-primary" href="\${ru.url}" target="_blank" rel="noopener">🧭 今日路線\${ru.total > 11 ? "（" + ru.from + "–" + ru.to + " / " + ru.total + " 站）" : ""}</a>\`).join("")}
-            <button type="button" class="btn" onclick="downloadIcs(activeDay)">📅 本日行事曆</button>
-            <button type="button" class="btn" onclick="downloadIcs(null)">📅 整趟行事曆</button>
-          </div>
+          \${routeUrls.length ? \`<div class="tools" role="group" aria-label="當日工具">\${routeUrls.map(ru => \`<a class="btn btn-primary" href="\${ru.url}" target="_blank" rel="noopener">🧭 今日路線\${ru.total > 11 ? "（" + ru.from + "–" + ru.to + " / " + ru.total + " 站）" : ""}</a>\`).join("")}</div>\` : ""}
           \${dayItems.length === 0 ? \`<div class="empty">本日尚無行程安排</div>\` : \`<ol class="tl-list" aria-label="本日行程時間軸">\${dayItems.map((it, idx) => {
             const cat = CAT_META[it.category] || CAT_META.spot;
             const checked = isChecked(it);
@@ -5957,15 +5939,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <span class="text-sm text-stone font-mono">共 ${dayItems.length} 項</span>
             </div>
 
-            <div class="flex flex-wrap gap-2" role="group" aria-label="當日工具">
-              ${dayRouteUrls.map((ru, i) => `
-                <a href="${ru.url}" target="_blank" rel="noopener" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium text-center hover:bg-indigo/90 transition">
-                  🧭 今日路線${dayRouteUrls.length > 1 ? `（${ru.from}–${ru.to} / ${ru.total} 站）` : ""}
-                </a>
-              `).join("")}
-              <button type="button" id="btn-day-ics" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-medium text-sumi hover:bg-paper transition">📅 本日行事曆</button>
-              <button type="button" id="btn-trip-ics" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl border border-sand bg-ivory text-sm font-medium text-sumi hover:bg-paper transition">📅 整趟行事曆</button>
-            </div>
+            ${dayRouteUrls.length > 0 ? `
+              <div class="flex flex-wrap gap-2" role="group" aria-label="當日工具">
+                ${dayRouteUrls.map((ru) => `
+                  <a href="${ru.url}" target="_blank" rel="noopener" class="flex-1 min-w-[7.5rem] px-3 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium text-center hover:bg-indigo/90 transition">
+                    🧭 今日路線${dayRouteUrls.length > 1 ? `（${ru.from}–${ru.to} / ${ru.total} 站）` : ""}
+                  </a>
+                `).join("")}
+              </div>
+            ` : ""}
 
             ${dayItems.length === 0 ? `
               <div class="bg-ivory border border-dashed border-sand rounded-2xl p-10 text-center text-base text-stone">
@@ -6109,10 +6091,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       document.querySelectorAll(".stamp-trigger").forEach(btn => {
         btn.onclick = (e) => { e.stopPropagation(); handleCheckOff(btn.dataset.stampId); };
       });
-      const dayIcsBtn = document.getElementById("btn-day-ics");
-      if (dayIcsBtn) dayIcsBtn.onclick = () => exportRoomIcs(r, state.mobileDay);
-      const tripIcsBtn = document.getElementById("btn-trip-ics");
-      if (tripIcsBtn) tripIcsBtn.onclick = () => exportRoomIcs(r, null);
       document.querySelectorAll(".btn-copy-ticket").forEach(btn => {
         btn.onclick = () => copyToClipboard(btn.dataset.copyTicket, `已複製代號 ${btn.dataset.copyTicket}`);
       });
