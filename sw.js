@@ -7,7 +7,7 @@
  * 安裝時也會預先快取主頁面本身（sw.js 所在資料夾），第一次載入後即使馬上離線也能開啟。
  * 更新 app 後請把 VERSION 加一，舊快取會在 activate 時清掉。
  */
-const VERSION = "v5";
+const VERSION = "v11";
 const SHELL_CACHE = `tabinote-shell-${VERSION}`;
 const ASSET_CACHE = `tabinote-assets-${VERSION}`;
 
@@ -20,7 +20,7 @@ const CRITICAL_PRECACHE = [
 
 // 選配資源：失敗不影響安裝（之後由 fetch 事件的 stale-while-revalidate 補進快取）
 const OPTIONAL_PRECACHE = [
-  "https://cdn.tailwindcss.com/",
+  "https://cdn.tailwindcss.com",
   "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
   "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700;900&display=swap"
 ];
@@ -100,18 +100,31 @@ self.addEventListener("fetch", (event) => {
   const sameOrigin = url.origin === self.location.origin;
   if (!sameOrigin && !STATIC_HOSTS.has(url.hostname)) return;
 
+  // 重要：event.respondWith / event.waitUntil 必須在 fetch 事件的同步階段呼叫。
+  // 在 async 回呼 await 之後才呼叫 waitUntil，WebKit（iOS Safari）會視為無效，導致背景寫入被中止。
+
   // 頁面導覽：網路優先，失敗時用快取
   if (req.mode === "navigate") {
-    event.respondWith((async () => {
+    let bgCacheTask = Promise.resolve();
+    // 快取鍵正規化：只用 origin + pathname（忽略 ?room=…&mode=… 與 #hash）
+    const navUrl = new URL(req.url);
+    const navKey = navUrl.origin + navUrl.pathname;
+    const navResponse = (async () => {
       const cache = await caches.open(SHELL_CACHE);
       try {
         // no-cache：每次都向伺服器驗證，避免 GitHub Pages 的 HTTP 快取讓部分裝置長時間停在舊版程式
-        const res = await fetch(req, { cache: "no-cache" });
-        // cache.put 包進 waitUntil：頁面載入完成、回應已交出後，寫入仍會完成，不會被中途終止
-        if (res && res.ok) event.waitUntil(stripRedirect(res.clone()).then((clean) => cache.put(req.url.split("?")[0], clean)).catch(() => {}));
+        // 以全新 Request 明確指定 redirect: "follow"，避免導覽請求遇到 /repo → /repo/ 之類的重導向時行為不一
+        let res = await fetch(new Request(req.url, { cache: "no-cache", credentials: "same-origin", redirect: "follow" }));
+        // 帶有 redirected 旗標的回應直接交給導覽請求會被瀏覽器拒絕，先重建成乾淨回應
+        if (res && res.redirected) res = await stripRedirect(res);
+        if (res && res.ok) {
+          bgCacheTask = stripRedirect(res.clone())
+            .then((clean) => cache.put(navKey, clean))
+            .catch(() => {});
+        }
         return res;
       } catch (err) {
-        const cached = (await cache.match(req.url.split("?")[0])) ||
+        const cached = (await cache.match(navKey)) ||
           (await cache.match(req, { ignoreSearch: true })) ||
           (await cache.match(self.registration.scope)) ||
           (await cache.match(new URL("./index.html", self.registration.scope).href));
@@ -121,26 +134,33 @@ self.addEventListener("fetch", (event) => {
           headers: { "Content-Type": "text/plain; charset=utf-8" }
         });
       }
-    })());
+    })();
+    event.respondWith(navResponse);
+    event.waitUntil(navResponse.then(() => bgCacheTask).catch(() => {}));
     return;
   }
 
   // 靜態資源：stale-while-revalidate（同網域與 CDN）
+  // 網路請求在同步階段就啟動，並同步交給 waitUntil
+  const networkPromise = fetch(req).then(async (res) => {
+    // CORS 請求不應快取 opaque 回應（讀取時反正會被丟掉）
+    if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) {
+      const cache = await caches.open(ASSET_CACHE);
+      // 空間不足（QuotaExceededError）等寫入失敗不能讓成功的網路回應變成 504
+      await cache.put(req, res.clone()).catch(() => {});
+    }
+    return res;
+  }).catch(() => null);
+
+  event.waitUntil(networkPromise);
   event.respondWith((async () => {
     const cache = await caches.open(ASSET_CACHE);
     let cached = await cache.match(req);
     // CORS 請求（例如 ES module）不能使用 opaque 快取，否則會載入失敗；丟掉並改走網路
     if (cached && cached.type === "opaque" && req.mode === "cors") {
-      event.waitUntil(cache.delete(req));
+      cache.delete(req).catch(() => {});
       cached = undefined;
     }
-    const network = fetch(req).then(async (res) => {
-      // 背景更新也包進 waitUntil（見下方）：先回傳快取給頁面，SW 不會在更新完成前被終止
-      // CORS 請求不應快取 opaque 回應（讀取時反正會被丟掉）
-      if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) await cache.put(req, res.clone());
-      return res;
-    }).catch(() => null);
-    event.waitUntil(network);
-    return cached || (await network) || new Response("", { status: 504 });
+    return cached || (await networkPromise) || new Response("", { status: 504 });
   })());
 });
