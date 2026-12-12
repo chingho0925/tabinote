@@ -300,11 +300,15 @@
       runTransaction,
       persistentLocalCache,
       persistentMultipleTabManager,
+      collection,
       doc,
       getDoc,
+      getDocs,
       setDoc,
       updateDoc,
       deleteDoc,
+      query,
+      where,
       onSnapshot
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -1892,49 +1896,73 @@
         render();
         return;
       }
+      const uid = state.user.uid;
       state.lobbyLoading = true;
       render();
 
-      const cached = getCachedRooms(state.user.uid);
-      const validList = [];
+      try {
+        // 1. 同時查詢「members.<uid>.role 存在」與「ownerUid == uid」的房間（單欄位查詢，免建複合索引）
+        const roomsCol = collection(db, "rooms");
+        const memberQuery = query(roomsCol, where(`members.${uid}.role`, "in", ["owner", "editor", "viewer"]));
+        const ownerQuery = query(roomsCol, where("ownerUid", "==", uid));
+        const [memberSnap, ownerSnap] = await Promise.all([getDocs(memberQuery), getDocs(ownerQuery)]);
 
-      const results = await Promise.all(cached.map(async (entry) => {
-        try {
-          const snap = await getDoc(doc(db, "rooms", entry.roomId));
-          if (snap.exists()) {
-            const d = snap.data();
-            if (Array.isArray(d.bannedUids) && d.bannedUids.includes(state.user.uid)) {
-              removeCachedRoom(state.user.uid, entry.roomId);
-              return null;
-            }
-            const myRole = d.ownerUid === state.user.uid ? "owner" : (d.members?.[state.user.uid]?.role || "viewer");
-            const summary = {
-              roomId: entry.roomId,
-              title: d.title || "未命名行程",
-              subtitle: d.subtitle || "",
-              startDate: d.startDate || "",
-              daysCount: d.daysCount || 5,
-              currency: getRoomCurrency(d),
-              role: myRole,
-              membersCount: Object.keys(d.members || {}).length,
-              itemsCount: (d.items || []).length
-            };
-            upsertCachedRoom(state.user.uid, summary);
-            return summary;
-          } else {
-            removeCachedRoom(state.user.uid, entry.roomId);
-            return null;
-          }
-        } catch (err) {
-          console.warn("讀取單一房間失敗:", entry.roomId, err);
-          return entry;
+        // 2. 合併去重並過濾已遭封鎖的房間
+        const roomMap = new Map();
+        [...memberSnap.docs, ...ownerSnap.docs].forEach((docSnap) => {
+          if (roomMap.has(docSnap.id)) return;
+          const data = docSnap.data() || {};
+          if (Array.isArray(data.bannedUids) && data.bannedUids.includes(uid)) return;
+          const memberInfo = data.members?.[uid];
+          const role = data.ownerUid === uid ? "owner" : (memberInfo?.role || "viewer");
+          roomMap.set(docSnap.id, {
+            roomId: docSnap.id,
+            title: data.title || "未命名行程",
+            subtitle: data.subtitle || "",
+            startDate: data.startDate || "",
+            daysCount: Number(data.daysCount || 5),
+            currency: getRoomCurrency(data),
+            role,
+            membersCount: Object.keys(data.members || {}).length,
+            itemsCount: Array.isArray(data.items) ? data.items.length : 0,
+            updatedAt: data.updatedAt || data.createdAt || ""
+          });
+        });
+
+        // 3. 依最後更新時間由新到舊排序
+        const cloudRooms = Array.from(roomMap.values()).sort((a, b) =>
+          String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+        );
+
+        // 查詢結果若只是來自 Firestore 本機快取（離線），內容可能不完整：
+        // 不能據此清掉本機紀錄，並把尚未出現在結果中的本機紀錄一併列出
+        const partial = memberSnap.metadata.fromCache || ownerSnap.metadata.fromCache;
+        if (partial) {
+          const known = new Set(cloudRooms.map(r => r.roomId));
+          state.recentRooms = [...cloudRooms, ...getCachedRooms(uid).filter(r => !known.has(r.roomId))];
+        } else {
+          state.recentRooms = cloudRooms;
+          // 4. 同步更新本機快取（移除已不存在或被移出的舊紀錄，保留離線備援）
+          const validIds = new Set(cloudRooms.map((r) => r.roomId));
+          getCachedRooms(uid).forEach((cached) => {
+            if (!validIds.has(cached.roomId)) removeCachedRoom(uid, cached.roomId);
+          });
         }
-      }));
-      validList.push(...results.filter(Boolean));
-
-      state.recentRooms = validList;
-      state.lobbyLoading = false;
-      render();
+        [...cloudRooms].reverse().forEach((entry) => upsertCachedRoom(uid, entry));
+      } catch (err) {
+        console.warn("雲端查詢房間清單失敗，改用本機快取：", err);
+        state.recentRooms = getCachedRooms(uid);
+        if (err?.code === "permission-denied") {
+          showToast("Firestore 權限規則尚未開放查詢房間清單，目前僅顯示本機紀錄", "warn");
+        } else if (!navigator.onLine || err?.code === "unavailable") {
+          showToast("目前處於離線狀態，已載入本機快取的房間紀錄", "info");
+        } else {
+          showToast("雲端房間同步失敗，暫時顯示本機快取紀錄", "warn");
+        }
+      } finally {
+        state.lobbyLoading = false;
+        render();
+      }
     }
 
     async function createRoom(options = {}) {
