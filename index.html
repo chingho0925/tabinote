@@ -15,8 +15,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700;900&display=swap" rel="stylesheet" />
 
-  <!-- html2pdf.js CDN (高畫質瀏覽器字型渲染 PDF，徹底避免繁體中文與日文亂碼) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
 
   <style>
     :root {
@@ -224,6 +222,8 @@
 <style>
   .ic { width: 1.1em; height: 1.1em; display: inline-block; vertical-align: -0.18em; flex: none; }
   .sheet-grip { touch-action: none; cursor: grab; }
+  #offline-banner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(0.5rem + env(safe-area-inset-top, 0px)); z-index: 60; max-width: calc(100% - 1.5rem); padding: 0.5rem 0.9rem; border-radius: 999px; background: var(--sumi); color: var(--washi); font-size: 0.75rem; box-shadow: 0 8px 24px -6px rgba(44,42,41,0.35); }
+  #offline-banner.hidden { display: none; }
 </style>
 </head>
 <body class="washi-bg min-h-screen text-sumi selection:bg-akane/15 selection:text-akane">
@@ -2096,6 +2096,26 @@
       }
     }
 
+    // 清理成員信箱：刪房間前清空整個子集合、移出成員時刪除該成員的信箱（Firestore 不會連同子集合一起刪除）
+    async function purgeMemberEmails(roomId) {
+      if (state.isDemoMode || !roomId) return;
+      try {
+        const snap = await getDocs(collection(db, "rooms", roomId, "memberEmails"));
+        await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+      } catch (err) {
+        console.warn("清理成員信箱失敗:", err?.code || err?.message);
+      }
+    }
+
+    async function removeMemberEmail(roomId, uid) {
+      if (state.isDemoMode || !roomId || !uid) return;
+      try {
+        await deleteDoc(doc(db, "rooms", roomId, "memberEmails", uid));
+      } catch (err) {
+        console.warn("刪除成員信箱失敗:", err?.code || err?.message);
+      }
+    }
+
     function stopMemberEmailsListener() {
       if (state.unsubMemberEmails) { try { state.unsubMemberEmails(); } catch {} }
       state.unsubMemberEmails = null;
@@ -2460,6 +2480,7 @@
         return;
       }
       try {
+        await purgeMemberEmails(code); // 房間刪除後規則就無法再刪子集合，必須先清
         await deleteDoc(doc(db, "rooms", code));
         removeCachedRoom(state.user.uid, code);
         showToast(`已永久刪除行程房間 ${code}`, "success");
@@ -2748,7 +2769,7 @@
         `移出後，${state.memberEmails?.[targetUid] || target.name} 將立即中斷連線並加入本房間封鎖名單，無法使用同一邀請碼重新進入（您隨時可在封鎖名單中解除封鎖）。`,
         "確認移出並封鎖",
         async () => {
-          await safeUpdateRoom((room) => {
+          const kickRes = await safeUpdateRoom((room) => {
             const members = { ...(room.members || {}) };
             delete members[targetUid];
             const bannedUids = Array.from(new Set([...(room.bannedUids || []), targetUid]));
@@ -2763,6 +2784,7 @@
             };
             return { members, bannedUids, bannedInfo };
           }, `已將「${target.name}」移出房間`);
+          if (!kickRes || kickRes.ok !== false) await removeMemberEmail(state.roomId, targetUid);
         }
       );
     }
@@ -4634,6 +4656,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const filename = `TabiNote_${safeTitle}_${todayStr}.pdf`;
       const pdfHtml = buildItineraryPdfHtml(room);
 
+      if (typeof window.html2pdf !== "function") { try { await ensureHtml2Pdf(); } catch {} }
       if (typeof window.html2pdf !== "function") {
         showToast("PDF 套件尚未載入完成，自動切換為列印另存 PDF 模式", "warn");
         openPrintFallbackWindow(pdfHtml, filename);
@@ -5512,13 +5535,62 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       grip.addEventListener("pointercancel", end);
     }
 
+    // html2pdf（約 900 KB）改為按下匯出時才載入，加快首頁開啟速度
+    let html2pdfPromise = null;
+    function ensureHtml2Pdf() {
+      if (typeof window.html2pdf === "function") return Promise.resolve();
+      if (!html2pdfPromise) {
+        html2pdfPromise = new Promise((resolve, reject) => {
+          const sc = document.createElement("script");
+          sc.src = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
+          sc.onload = () => resolve();
+          sc.onerror = () => { html2pdfPromise = null; reject(new Error("html2pdf load failed")); };
+          document.head.appendChild(sc);
+        });
+      }
+      return html2pdfPromise;
+    }
+
+    // 離線提示：斷線時顯示常駐提醒
+    (function initOfflineBanner() {
+      const b = document.createElement("div");
+      b.id = "offline-banner";
+      b.className = "hidden";
+      b.setAttribute("role", "status");
+      b.setAttribute("aria-live", "polite");
+      b.textContent = "目前離線，部分功能暫時無法使用，恢復連線後請確認行程是否已同步";
+      document.body.appendChild(b);
+      const upd = () => b.classList.toggle("hidden", navigator.onLine);
+      window.addEventListener("online", upd);
+      window.addEventListener("offline", upd);
+      upd();
+    })();
+
     // 只有「換頁／換分頁／換日」時才開啟進場動畫；即時同步造成的重繪直接顯示
     let lastRenderSig = "";
     function render() {
       const sig = [state.view, state.roomId, state.activeTab, state.selectedDay, state.mobileDay, state.mobileSubView].join("|");
-      document.getElementById("app").classList.toggle("anim-on", sig !== lastRenderSig);
+      const navigated = sig !== lastRenderSig;
+      const appEl = document.getElementById("app");
+      appEl.classList.toggle("anim-on", navigated);
       lastRenderSig = sig;
+      // 即時同步造成的重繪：保留捲動位置、焦點與正在輸入的文字，避免被旅伴的更新打斷
+      const ae = document.activeElement;
+      const keep = (!navigated && ae && ae.id && appEl.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName))
+        ? { id: ae.id, v: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null;
+      const scrollY = window.scrollY;
       renderNow();
+      if (!navigated) {
+        if (keep) {
+          const el = document.getElementById(keep.id);
+          if (el && el !== document.activeElement) {
+            if (el.value !== keep.v) el.value = keep.v;
+            el.focus({ preventScroll: true });
+            try { if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch {}
+          }
+        }
+        if (Math.abs(window.scrollY - scrollY) > 1) window.scrollTo(0, scrollY);
+      }
       runCountUps();
     }
     function renderNow() {
