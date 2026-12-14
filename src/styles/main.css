@@ -1,0 +1,209 @@
+/* 旅行手帳 TabiNote 樣式：自訂樣式(前) → Tailwind → 自訂樣式(後)，順序與原單檔相同 */
+:root {
+      --washi: #FAF8F5;
+      --ivory: #FFFDF9;
+      --paper: #F3EDE2;
+      --sand: #E8E1D5;
+      --sumi: #2C2A29;
+      --stone: #5F5852;
+      --akane: #C85A32;
+      --matcha: #3D6B5E;
+      --indigo: #3A546D;
+      --amber: #C68B3C;
+      --akane-ink: #A8441F;
+      --amber-ink: #8F5F12;
+    }
+
+    html {
+      overflow-x: clip;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      background-color: var(--washi);
+      color: var(--sumi);
+      font-family: 'Noto Sans TC', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+      min-height: 100dvh;
+    }
+
+    /* Safe Area Insets (iPhone Notch / Dynamic Island / Bottom Home Bar) */
+    .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .px-safe {
+      padding-left: max(1rem, env(safe-area-inset-left, 0px));
+      padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    }
+    .pb-safe-nav {
+      padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+    }
+    @media (min-width: 768px) {
+      .pb-safe-nav {
+        padding-bottom: 2rem;
+      }
+    }
+    .fab-bottom-safe {
+      bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Prevent iOS Safari auto-zoom on form input focus while keeping desktop compact */
+    @media (max-width: 767px) {
+      input:not([type="checkbox"]):not([type="radio"]),
+      select,
+      textarea {
+        font-size: 16px !important;
+      }
+    }
+
+    /* Tailwind v3 compatibility helpers for subtle backdrop & shadow */
+    .backdrop-blur-xs {
+      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(4px);
+    }
+    .shadow-xs {
+      box-shadow: 0 1px 2px 0 rgba(44, 42, 41, 0.06);
+    }
+
+    .washi-bg {
+      background-color: var(--washi);
+      background-image: radial-gradient(rgba(44, 42, 41, 0.035) 1px, transparent 0);
+      background-size: 20px 20px;
+    }
+
+    /* Staggered fade-up animation */
+    @keyframes nextPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(200, 90, 50, 0.0); }
+      50% { box-shadow: 0 0 0 5px rgba(200, 90, 50, 0.18); }
+    }
+    .next-stop { border-color: #C85A32 !important; animation: nextPulse 2.4s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      opacity: 0;
+      animation: fadeUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Springy Japanese red hanko stamp animation */
+    @keyframes hankoStamp {
+      0% { transform: scale(1.85) rotate(-20deg); opacity: 0.15; }
+      55% { transform: scale(0.86) rotate(-10deg); opacity: 1; }
+      80% { transform: scale(1.08) rotate(-13deg); }
+      100% { transform: scale(1) rotate(-12deg); opacity: 1; }
+    }
+    .hanko-stamped {
+      animation: hankoStamp 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .hanko-seal {
+      border: 2px solid var(--akane);
+      color: var(--akane);
+      background: rgba(200, 90, 50, 0.08);
+      font-family: 'Noto Serif TC', serif;
+      font-weight: 900;
+      transform: rotate(-12deg);
+      box-shadow: inset 0 0 0 1.5px rgba(200, 90, 50, 0.35);
+    }
+
+    /* 手機旅伴時間軸：左側時間、中間細線串起各站、右側卡片 */
+    .tl-list { list-style: none; margin: 0; padding: 0; }
+    .tl-row { display: grid; grid-template-columns: 3.1rem 1.25rem minmax(0, 1fr); column-gap: 0.5rem; }
+    .tl-time { padding-top: 0.85rem; text-align: right; line-height: 1.15; }
+    .tl-rail { position: relative; }
+    .tl-rail::before {
+      content: ''; position: absolute; left: 50%; width: 2px; margin-left: -1px;
+      top: 0; bottom: 0; background: var(--sand);
+    }
+    .tl-row.is-first .tl-rail::before { top: 1.45rem; }
+    .tl-row.is-last .tl-rail::before { bottom: auto; height: 1.45rem; }
+    .tl-row.is-first.is-last .tl-rail::before { display: none; }
+    .tl-dot {
+      position: absolute; left: 50%; top: 1rem; width: 0.95rem; height: 0.95rem; margin-left: -0.475rem;
+      border-radius: 9999px; background: var(--ivory); border: 2px solid var(--indigo); z-index: 1;
+    }
+    .tl-dot.is-done { background: var(--akane); border-color: var(--akane); }
+    .tl-dot.is-next { border-color: var(--akane); box-shadow: 0 0 0 4px rgba(200, 90, 50, 0.2); }
+
+    :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+
+    /* Bottom Sheet Drawer */
+    .bottom-sheet-backdrop { transition: opacity 0.26s ease; }
+    .bottom-sheet-panel { transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    /* Perforated Editorial Ticket Card */
+    .ticket-card {
+      position: relative;
+      background: var(--ivory);
+      border: 1px solid var(--sand);
+    }
+    .ticket-divider {
+      border-top: 2px dashed var(--sand);
+      position: relative;
+    }
+    .ticket-divider::before,
+    .ticket-divider::after {
+      content: '';
+      position: absolute;
+      top: -9px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background-color: var(--washi);
+      border: 1px solid var(--sand);
+    }
+    .ticket-divider::before { left: -9px; }
+    .ticket-divider::after { right: -9px; }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #D8CEB8; border-radius: 9999px; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  
+
+  /* L3：白字實心茄色按鈕改用較深色，對比達 WCAG AA */
+  .bg-akane.text-white, button.bg-akane, a.bg-akane { background-color: var(--akane-ink) !important; }
+  .hover\:bg-akane-ink:hover { background-color: var(--akane-ink-hover) !important; }
+  /* 上面的 !important 會蓋掉 hover:bg-akane/90，補回實心茄色按鈕的 hover 變色 */
+  button.bg-akane:not(:disabled):hover, a.bg-akane:hover { background-color: var(--akane-ink-hover) !important; }
+  :root { --akane-ink-hover: #8E3817; }
+  /* L2：關閉鈕觸控目標至少 44px */
+  button[aria-label="關閉"] { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+
+
+  /* 美編：排版、進場動畫（僅換頁時播放）、骨架、票券卡片、時間軸進度 */
+  body { line-height: 1.65; }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  .font-mono { font-variant-numeric: tabular-nums; }
+  /* 資料更新（即時同步）時不重播淡入，避免畫面閃爍；換頁／換分頁／換日才播放 */
+  #app:not(.anim-on) .animate-fade-up { opacity: 1; animation: none; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .skeleton {
+    background: linear-gradient(90deg, var(--paper) 25%, var(--sand) 50%, var(--paper) 75%);
+    background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 0.5rem;
+  }
+  .room-ticket { position: relative; transition: transform 0.15s ease, box-shadow 0.2s ease; }
+  .room-ticket::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--band, var(--stone)); }
+  .room-ticket:active { transform: scale(0.99); }
+  .tl-rail::before { transition: background-color 0.4s ease; }
+  .tl-row.is-done .tl-rail::before { background: var(--akane); opacity: 0.55; }
+  .tl-dot { transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease; }
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.ic { width: 1.1em; height: 1.1em; display: inline-block; vertical-align: -0.18em; flex: none; }
+  .sheet-grip { touch-action: none; cursor: grab; }
+  #offline-banner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(0.5rem + env(safe-area-inset-top, 0px)); z-index: 60; max-width: calc(100% - 1.5rem); padding: 0.5rem 0.9rem; border-radius: 999px; background: var(--sumi); color: var(--washi); font-size: 0.75rem; box-shadow: 0 8px 24px -6px rgba(44,42,41,0.35); }
+  #offline-banner.hidden { display: none; }
