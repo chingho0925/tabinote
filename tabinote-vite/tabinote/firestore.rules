@@ -1,0 +1,113 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isOwner(data) {
+      return isSignedIn() && data.ownerUid == request.auth.uid;
+    }
+    function isNotBanned(data) {
+      return !('bannedUids' in data) || !(request.auth.uid in data.bannedUids);
+    }
+    function isEditor(data) {
+      return isSignedIn()
+          && isNotBanned(data)
+          && ('members' in data)
+          && (request.auth.uid in data.members)
+          && data.members[request.auth.uid].role == 'editor';
+    }
+    // [新增] 新旅伴加入時「唯一允許的角色」：與前端 joinRoomByCode 相同，defaultRole 為 editor 才給 editor，其餘一律 viewer
+    function joinRole(data) {
+      return data.get('defaultRole', 'viewer') == 'editor' ? 'editor' : 'viewer';
+    }
+
+    match /rooms/{roomId} {
+      function roomExists() {
+        return exists(/databases/$(database)/documents/rooms/$(roomId));
+      }
+      function getRoomData() {
+        return get(/databases/$(database)/documents/rooms/$(roomId)).data;
+      }
+
+      // 僅允許已驗證使用者列出「自己是主控者或成員」的房間（仍嚴禁全庫爬蟲掃描）
+      allow list: if isSignedIn()
+                  && (
+                    resource.data.ownerUid == request.auth.uid
+                    || resource.data.members[request.auth.uid].role in ['owner', 'editor', 'viewer']
+                  );
+
+      // 憑精準邀請碼讀取（封鎖名單內不可讀）
+      allow get: if isSignedIn()
+                 && roomId.size() >= 4 && roomId.size() <= 20
+                 && isNotBanned(resource.data);
+
+      // 建立房間：ownerUid 必須為本人
+      // [修改] 新房間的 members 只能有建立者本人，避免建立時就塞入其他人
+      allow create: if isSignedIn()
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.members.keys().hasOnly([request.auth.uid])
+                    && request.resource.size() < 512000;
+
+      // 更新房間：
+      // 1) 主控者可修改全部（但不可竄改 ownerUid）
+      // 2) 共同編輯者僅可修改 items / rawDocs / updatedAt / updatedBy
+      // 3) 首次憑邀請碼加入的旅伴僅可寫入自己的 members.<uid>
+      //    [修改] 原本只限制「只改 members 欄位」，新旅伴仍可改別人的角色或把自己設成 editor；
+      //    現在限制：只能新增「自己」這一筆，且角色必須等於 joinRole（editor 或 viewer）
+      allow update: if isSignedIn()
+                    && isNotBanned(resource.data)
+                    && request.resource.data.ownerUid == resource.data.ownerUid
+                    && request.resource.size() < 512000
+                    && (
+                      isOwner(resource.data)
+                      || (isEditor(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'rawDocs', 'updatedAt', 'updatedBy']))
+                      || (
+                        ('members' in resource.data)
+                        && !(request.auth.uid in resource.data.members)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+                        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+                        && request.resource.data.members[request.auth.uid].role == joinRole(resource.data)
+                      )
+                    );
+
+      // 僅限主控者可刪除房間
+      allow delete: if isOwner(resource.data);
+
+      // 成員 Gmail 專屬子集合：僅主控者可讀取全體，成員僅可寫入自己的真實驗證信箱
+      match /memberEmails/{memberUid} {
+        allow get: if isSignedIn()
+                   && roomExists()
+                   && (
+                     request.auth.uid == memberUid
+                     || isOwner(getRoomData())
+                   );
+
+        allow list: if isSignedIn()
+                    && roomExists()
+                    && isOwner(getRoomData());
+
+        // [修改] 多驗證 updatedAt 必須是字串（前端寫入 ISO 時間字串）
+        allow create, update: if isSignedIn()
+                              && request.auth.uid == memberUid
+                              && roomExists()
+                              && isNotBanned(getRoomData())
+                              && (request.auth.uid in getRoomData().members)
+                              && request.resource.data.keys().hasOnly(['email', 'updatedAt'])
+                              && request.resource.data.email == request.auth.token.email
+                              && request.resource.data.updatedAt is string;
+
+        allow delete: if isSignedIn()
+                      && roomExists()
+                      && (
+                        request.auth.uid == memberUid
+                        || isOwner(getRoomData())
+                      );
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
