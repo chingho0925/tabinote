@@ -7,7 +7,7 @@
  *   （Firestore 的離線資料由 SDK 自己的 IndexedDB 快取負責）
  * 部署新版後請把 VERSION 加一，舊快取會在 activate 時清掉。
  */
-const VERSION = "v12";
+const VERSION = "v13";
 const SHELL_CACHE = `tabinote-shell-${VERSION}`;
 const ASSET_CACHE = `tabinote-assets-${VERSION}`;
 

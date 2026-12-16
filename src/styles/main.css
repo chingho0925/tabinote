@@ -207,3 +207,7 @@
   .sheet-grip { touch-action: none; cursor: grab; }
   #offline-banner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(0.5rem + env(safe-area-inset-top, 0px)); z-index: 60; max-width: calc(100% - 1.5rem); padding: 0.5rem 0.9rem; border-radius: 999px; background: var(--sumi); color: var(--washi); font-size: 0.75rem; box-shadow: 0 8px 24px -6px rgba(44,42,41,0.35); }
   #offline-banner.hidden { display: none; }
+
+/* 觸控範圍：視覺大小不變，但小圖示按鈕的可點範圍擴大到約 44px */
+button:is([class~="w-7"], [class~="w-8"], [class~="w-9"], [class~="p-1"], [class~="p-1.5"]):not(.fixed):not(.absolute):not(.sticky) { position: relative; }
+button:is([class~="w-7"], [class~="w-8"], [class~="w-9"], [class~="p-1"], [class~="p-1.5"])::after { content: ""; position: absolute; inset: -6px; }

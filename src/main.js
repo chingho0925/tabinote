@@ -4173,8 +4173,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         if (manifestKey === lastManifestKey && currentManifestBlobUrl) return;
         lastManifestKey = manifestKey;
         const startUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&mode=mobile`;
-        const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="#3A546D"/><circle cx="96" cy="96" r="64" fill="#FAF8F5" stroke="#C85A32" stroke-width="8"/><text x="96" y="116" text-anchor="middle" font-family="serif" font-weight="900" font-size="74" fill="#C85A32">旅</text></svg>`;
-        const iconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgIcon)}`;
+        const baseDir = new URL("./", window.location.href).href;
 
         const manifest = {
           name: `${roomTitle} · 手機旅伴`,
@@ -4184,10 +4183,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           scope: `${window.location.origin}${window.location.pathname}`,
           display: "standalone",
           background_color: "#FAF8F5",
-          theme_color: "#3A546D",
+          theme_color: "#FAF8F5",
           icons: [
-            { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any" },
-            { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any" }
+            { src: `${baseDir}icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: `${baseDir}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: `${baseDir}icon-maskable-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }
           ]
         };
 
@@ -5013,7 +5013,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (state.view === "loading") {
         root.innerHTML = `
           <div class="flex-1 flex flex-col items-center justify-center p-6 text-center min-h-[100dvh]">
-            <div class="w-12 h-12 rounded-2xl bg-akane/10 border border-akane/30 flex items-center justify-center text-2xl animate-pulse">⛩️</div>
+            <img src="./favicon.svg" alt="" width="48" height="48" class="w-12 h-12 animate-pulse" />
             <p class="mt-4 font-serif text-lg font-bold text-sumi">旅行手帳 TabiNote</p>
             <p class="mt-1 text-xs text-stone">正在建立安全連線…</p>
           </div>
@@ -5028,7 +5028,19 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // --- VIEW 1: LOGIN ---
     function renderLoginView(root) {
       root.innerHTML = `
-        <div class="flex-1 flex items-center justify-center p-4 sm:p-6 md:p-8 min-h-[100dvh] pt-safe pb-safe">
+        <div class="flex-1 flex items-center justify-center lg:gap-16 p-4 sm:p-6 md:p-8 min-h-[100dvh] pt-safe pb-safe">
+<div class="hidden lg:flex flex-col gap-6 max-w-sm animate-fade-up">
+<img src="./favicon.svg" alt="" width="72" height="72" class="w-[72px] h-[72px]" />
+<div>
+<div class="font-serif font-black text-4xl text-sumi">旅行手帳</div>
+<div class="mt-1 font-mono text-sm tracking-widest text-stone">TabiNote</div>
+</div>
+<ul class="space-y-3 text-sm text-stone leading-relaxed">
+<li class="flex gap-3"><span class="text-akane-ink">●</span><span>多人即時協作行程，旅伴改了你馬上看到</span></li>
+<li class="flex gap-3"><span class="text-akane-ink">●</span><span>多幣別預算與匯率換算，花費一目了然</span></li>
+<li class="flex gap-3"><span class="text-akane-ink">●</span><span>隨身手機旅伴與離線檔，沒網路也能查行程</span></li>
+</ul>
+</div>
           <div class="w-full max-w-md bg-ivory border border-sand rounded-3xl shadow-editorial p-6 sm:p-8 md:p-10 animate-fade-up">
             <div class="flex items-center gap-2.5 text-akane-ink text-xs font-mono uppercase tracking-widest font-medium">
               <span>TABINOTE</span>
@@ -5139,7 +5151,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <header class="bg-ivory/90 backdrop-blur-xs border-b border-sand sticky top-0 z-30 pt-safe">
           <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-xl shrink-0">⛩️</span>
+              <img src="./favicon.svg" alt="" width="32" height="32" class="w-8 h-8 shrink-0" />
               <span class="font-serif font-bold text-base sm:text-lg tracking-tight truncate">旅行手帳 TabiNote</span>
               ${state.isDemoMode ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber/15 text-amber-ink border border-amber/30 font-medium shrink-0" title="行程只存在這台裝置的瀏覽器；清除瀏覽資料或換裝置就會消失，請定期匯出 JSON 備份">單機預覽・僅存此裝置</span>` : ""}
             </div>
@@ -5348,13 +5360,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <span class="hidden sm:inline">← 大廳</span>
               </button>
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                  <h1 class="font-serif font-bold text-sm sm:text-lg md:text-xl text-sumi truncate max-w-[175px] xs:max-w-[230px] sm:max-w-xs md:max-w-md lg:max-w-lg">${escapeHtml(r.title)}</h1>
+                <div class="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
+                  <h1 class="font-serif font-bold text-sm sm:text-lg md:text-xl text-sumi truncate max-w-[110px] xs:max-w-[150px] sm:max-w-xs md:max-w-md lg:max-w-lg">${escapeHtml(r.title)}</h1>
                   <button id="btn-copy-code" class="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-paper hover:bg-sand/70 border border-sand flex items-center gap-1 transition shrink-0" title="點擊複製房間邀請連結" aria-label="複製房間邀請連結，邀請碼 ${escapeHtml(state.roomId)}">
                     <span>${escapeHtml(state.roomId)}</span>
                     <span class="text-indigo text-xs hidden sm:inline">複製</span>
                   </button>
-                  ${canNativeShare() ? `<button id="btn-share-invite" type="button" class="text-xs font-medium px-2 py-0.5 rounded-md bg-indigo text-white hover:bg-indigo/90 transition shrink-0" aria-label="分享房間邀請">📤 分享</button>` : ""}
+                  ${canNativeShare() ? `<button id="btn-share-invite" type="button" class="text-xs font-medium px-2.5 py-1 rounded-md bg-indigo text-white hover:bg-indigo/90 transition shrink-0" aria-label="分享房間邀請">📤<span class="hidden sm:inline"> 分享</span></button>` : ""}
                   <span class="hidden sm:inline-flex text-xs px-2 py-0.5 rounded-full border ${rm.badge} shrink-0">${rm.icon} ${rm.label}</span>
                   ${renderSyncPill()}
                 </div>
@@ -5446,7 +5458,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           ${state.pendingLiveRateOffer ? `
             <div class="p-3.5 rounded-2xl bg-indigo/10 border border-indigo/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs animate-fade-up">
               <div class="text-indigo leading-relaxed">
-                💱 <strong>偵測到最新線上匯率：</strong>目前 <span class="font-mono font-bold">1 ${state.pendingLiveRateOffer.from} ≈ ${formatRateDisplay(state.pendingLiveRateOffer.rate)} ${state.pendingLiveRateOffer.to}</span>（房間設定為 ${formatRateDisplay(rate)}）。
+                💱 <strong>最新匯率：</strong><span class="font-mono font-bold">1 ${state.pendingLiveRateOffer.from} ≈ ${formatRateDisplay(state.pendingLiveRateOffer.rate)} ${state.pendingLiveRateOffer.to}</span>（房間設定為 ${formatRateDisplay(rate)}）。
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <button id="btn-apply-live-rate" class="px-3 py-1.5 rounded-xl bg-indigo text-white font-medium hover:bg-indigo/90 transition">
@@ -5457,7 +5469,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </div>
           ` : ""}
 
-          ${role === "editor" ? `
+          ${role === "editor" && myAllowedDays.length < maxDays ? `
             <div class="p-3.5 rounded-2xl ${myAllowedDays.length > 0 ? "bg-indigo/10 border-indigo/25 text-indigo" : "bg-akane/10 border-akane/30 text-akane-ink"} border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 ${myAllowedDays.length > 0
@@ -5469,7 +5481,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           ` : ""}
 
           <div id="tab-content"></div>
-        </main>
+        ${state.activeTab === "dashboard" ? '<div class="h-16 md:hidden" aria-hidden="true"></div>' : ""}
+</main>
 
         <!-- Mobile Floating Action Button (Quick Add Itinerary on Dashboard) -->
         ${state.activeTab === "dashboard" && canAddToday ? `
@@ -5647,7 +5660,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <button data-tab="${tabId}" role="tab" aria-selected="${active}" class="relative flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition active:bg-paper/60 ${active ? "text-akane-ink font-bold" : "text-stone"}">
           <span class="text-base leading-none">${icon}</span>
           <span>${escapeHtml(label)}</span>
-          ${badgeCount > 0 ? `<span class="absolute top-1.5 right-[22%] min-w-[16px] h-4 px-1 rounded-full ${tabId === "owner" ? "bg-akane text-white" : "bg-paper text-sumi border border-sand"} text-[9px] font-mono font-bold flex items-center justify-center">${badgeCount}</span>` : ""}
+          ${badgeCount > 0 ? `<span class="absolute top-1.5 right-[22%] min-w-[16px] h-4 px-1 rounded-full ${tabId === "owner" ? "bg-akane text-white" : "bg-paper text-sumi border border-sand"} text-[11px] font-mono font-bold flex items-center justify-center">${badgeCount}</span>` : ""}
         </button>
       `;
     }

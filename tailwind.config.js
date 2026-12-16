@@ -4,6 +4,8 @@ export default {
   theme: {
     extend: {
       screens: { xs: '420px' },
+      // 字級下限：text-xs 由 12px 提高到 13px，戶外與長輩更好讀
+      fontSize: { xs: ['0.8125rem', { lineHeight: '1.25rem' }] },
       colors: {
         washi: '#FAF8F5', ivory: '#FFFDF9', paper: '#F3EDE2', sand: '#E8E1D5',
         sumi: '#2C2A29', stone: '#5F5852', akane: '#C85A32', 'akane-ink': '#A8441F',
