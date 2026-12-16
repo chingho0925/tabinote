@@ -1052,6 +1052,35 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       return next ? next.id : null;
     }
 
+    function getMobileNowNext(dayItems, room, dayNum) {
+      if (!room?.startDate) return { kind: "upcoming", item: dayItems.find(it => !isItemChecked(it)) || null, following: null };
+      const p = String(room.startDate).split("-").map(Number);
+      if (p.length < 3 || p.some(Number.isNaN)) return { kind: "upcoming", item: dayItems.find(it => !isItemChecked(it)) || null, following: null };
+      const target = new Date(p[0], p[1] - 1, p[2] + Number(dayNum) - 1);
+      const now = new Date();
+      const isToday = target.getFullYear() === now.getFullYear() && target.getMonth() === now.getMonth() && target.getDate() === now.getDate();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const isPast = target < today;
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const unfinished = dayItems.filter(it => !isItemChecked(it));
+      if (!isToday) return { kind: isPast ? "past" : "upcoming", item: unfinished[0] || null, following: unfinished[1] || null };
+      const current = unfinished.find(it => {
+        const range = itemEffectiveRange(it);
+        return range && range.s <= nowMins && range.e > nowMins;
+      });
+      if (current) {
+        const following = unfinished.find(it => it.id !== current.id && (timeToMinutes(it.startTime) ?? 0) > nowMins) || null;
+        return { kind: "current", item: current, following };
+      }
+      const next = unfinished.find(it => {
+        const range = itemEffectiveRange(it);
+        return range && range.e > nowMins;
+      });
+      return next
+        ? { kind: "next", item: next, following: unfinished.find(it => it.id !== next.id && (timeToMinutes(it.startTime) ?? 0) > (timeToMinutes(next.startTime) ?? 0)) || null }
+        : { kind: "done", item: null, following: null };
+    }
+
 
     function getLocalCheckedMap(roomId) {
       try {
@@ -2559,81 +2588,58 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           </div>
           <button aria-label="關閉" id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
         </div>
+        <div class="px-5 pt-4 sm:px-6">
+          <div class="flex items-center justify-between text-xs text-stone"><span id="cr-step-label">第 1 步，共 2 步</span><span id="cr-step-hint">選目的地與範本</span></div>
+          <div class="mt-2 h-1.5 rounded-full bg-paper overflow-hidden"><div id="cr-step-progress" class="h-full w-1/2 rounded-full bg-akane transition-all"></div></div>
+        </div>
         <form id="create-room-form" class="p-5 sm:p-6 pb-safe space-y-4 overflow-y-auto">
-          <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2">
-            <div class="text-xs font-bold text-sumi">選擇行程範本</div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <label class="cursor-pointer">
-                <input type="radio" name="template" value="tokyo" checked class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🗼 東京 5天4夜<div class="text-xs text-stone font-mono mt-0.5">JPY 日圓</div></div>
-              </label>
-              <label class="cursor-pointer">
-                <input type="radio" name="template" value="seoul" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🏯 首爾 4天3夜<div class="text-xs text-stone font-mono mt-0.5">KRW 韓元</div></div>
-              </label>
-              <label class="cursor-pointer">
-                <input type="radio" name="template" value="bangkok" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌴 曼谷 5天4夜<div class="text-xs text-stone font-mono mt-0.5">THB 泰銖</div></div>
-              </label>
-              <label class="cursor-pointer">
-                <input type="radio" name="template" value="blank" class="peer sr-only" />
-                <div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌍 空白自訂<div class="text-xs text-stone font-mono mt-0.5">全球通用</div></div>
-              </label>
+          <section data-create-step="1" class="space-y-4" aria-label="選擇目的地與範本">
+            <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2">
+              <div class="text-xs font-bold text-sumi">先選一個最接近的範本</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <label class="cursor-pointer"><input type="radio" name="template" value="tokyo" checked class="peer sr-only" /><div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🗼 東京 5天4夜<div class="text-xs text-stone font-mono mt-0.5">JPY 日圓</div></div></label>
+                <label class="cursor-pointer"><input type="radio" name="template" value="seoul" class="peer sr-only" /><div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🏯 首爾 4天3夜<div class="text-xs text-stone font-mono mt-0.5">KRW 韓元</div></div></label>
+                <label class="cursor-pointer"><input type="radio" name="template" value="bangkok" class="peer sr-only" /><div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌴 曼谷 5天4夜<div class="text-xs text-stone font-mono mt-0.5">THB 泰銖</div></div></label>
+                <label class="cursor-pointer"><input type="radio" name="template" value="blank" class="peer sr-only" /><div class="p-2.5 rounded-xl border border-sand bg-ivory peer-checked:border-akane peer-checked:bg-akane/5 text-center font-medium transition">🌍 空白自訂<div class="text-xs text-stone font-mono mt-0.5">全球通用</div></div></label>
+              </div>
             </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-stone mb-1">行程房間名稱 *</label>
-              <input id="cr-title" name="title" required value="東京 5 天 4 夜自由行" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
+            <div>
+              <label class="block text-xs font-medium text-stone mb-1" for="cr-title">這趟旅行叫什麼？</label>
+              <input id="cr-title" name="title" required value="東京 5 天 4 夜自由行" class="w-full min-w-0 px-3.5 py-3 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
             </div>
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-stone mb-1">副標題／旅途重點</label>
+            <div>
+              <label class="block text-xs font-medium text-stone mb-1" for="cr-sub">想去的地方或旅途重點（可略過）</label>
               <input id="cr-sub" name="subtitle" value="淺草・晴空塔・澀谷・迪士尼・川越" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
             </div>
-            <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">出發日期</label>
-              <input name="startDate" type="date" required value="${defaultTripStart()}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
-            </div>
-            <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">旅遊天數 (1–14 天)</label>
-              <input id="cr-days" name="daysCount" type="number" min="1" max="14" required value="5" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
-            </div>
-            <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">旅遊當地幣別</label>
-              <select id="cr-cur" name="currency" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
-                ${currencyOptionsHtml("JPY")}
-              </select>
-            </div>
-            <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">本位幣（預算與換算目標）</label>
-              <select id="cr-base" name="baseCurrency" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
-                ${currencyOptionsHtml("TWD")}
-              </select>
-            </div>
+          </section>
 
-            <div class="sm:col-span-2 p-3.5 rounded-xl bg-washi border border-sand space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="text-xs font-medium text-sumi">
-                  匯率設定 (1 <span id="cr-lbl-cur" class="font-mono font-bold">JPY</span> → <span id="cr-lbl-base" class="font-mono font-bold">TWD</span>)
-                </label>
-                <span id="cr-rate-badge" class="text-xs px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">查詢線上匯率中…</span>
+          <section data-create-step="2" class="hidden space-y-4" aria-label="設定日期與預算">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+              <div class="min-w-0"><label class="block text-xs font-medium text-stone mb-1" for="cr-start-date">出發日期</label><input id="cr-start-date" name="startDate" type="date" required value="${defaultTripStart()}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" /></div>
+              <div class="min-w-0"><label class="block text-xs font-medium text-stone mb-1" for="cr-days">旅遊天數（1–14 天）</label><input id="cr-days" name="daysCount" type="number" min="1" max="14" required value="5" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" /></div>
+              <div class="sm:col-span-2"><label class="block text-xs font-medium text-stone mb-1" for="cr-budget">總預算（可先用範本建議值）</label><input id="cr-budget" name="budgetBase" type="number" min="1" step="any" required value="45000" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" /></div>
+            </div>
+            <details class="p-3.5 rounded-xl bg-washi border border-sand">
+              <summary class="cursor-pointer text-xs font-medium text-indigo">幣別與匯率設定（可稍後調整）</summary>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-3">
+                <div class="min-w-0"><label class="block text-xs font-medium text-stone mb-1" for="cr-cur">旅遊當地幣別</label><select id="cr-cur" name="currency" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-ivory text-sm">${currencyOptionsHtml("JPY")}</select></div>
+                <div class="min-w-0"><label class="block text-xs font-medium text-stone mb-1" for="cr-base">預算顯示幣別</label><select id="cr-base" name="baseCurrency" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-ivory text-sm">${currencyOptionsHtml("TWD")}</select></div>
+                <div class="sm:col-span-2 p-3 rounded-xl bg-ivory border border-sand space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2"><label class="text-xs font-medium text-sumi">匯率 (1 <span id="cr-lbl-cur" class="font-mono font-bold">JPY</span> → <span id="cr-lbl-base" class="font-mono font-bold">TWD</span>)</label><span id="cr-rate-badge" class="text-xs px-2 py-0.5 rounded-full bg-paper border border-sand text-stone">查詢線上匯率中…</span></div>
+                  <div class="flex flex-col sm:flex-row gap-2"><input id="cr-rate" name="exchangeRate" type="number" inputmode="decimal" step="0.00001" min="0.00001" required value="0.215" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-washi text-sm font-mono" /><button type="button" id="cr-fetch-btn" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition whitespace-nowrap">🔄 更新匯率</button></div>
+                </div>
               </div>
-              <div class="flex flex-col sm:flex-row gap-2">
-                <input id="cr-rate" name="exchangeRate" type="number" inputmode="decimal" step="0.00001" min="0.00001" required value="0.215" class="w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-sand bg-ivory text-sm font-mono" />
-                <button type="button" id="cr-fetch-btn" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-indigo text-white text-xs font-medium hover:bg-indigo/90 transition whitespace-nowrap">🔄 立即查詢最新匯率</button>
-              </div>
-            </div>
+            </details>
+            <p class="text-xs text-stone">建立後可以邀請旅伴，再慢慢補上每天的安排。</p>
+          </section>
 
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-stone mb-1">總預算（以本位幣計算）</label>
-              <input id="cr-budget" name="budgetBase" type="number" min="1" step="any" required value="45000" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
-            </div>
-          </div>
-
-          <div class="pt-3 flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 border-t border-sand">
+          <div class="pt-3 flex flex-col-reverse sm:flex-row justify-between gap-2.5 sm:gap-3 border-t border-sand">
             <button type="button" id="m-cancel" class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-sand text-sm font-medium hover:bg-paper">取消</button>
-            <button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-akane text-white text-sm font-medium hover:bg-akane/90">建立旅行房間</button>
+            <div class="flex flex-col-reverse sm:flex-row gap-2">
+              <button type="button" id="cr-back" class="hidden w-full sm:w-auto px-4 py-2.5 rounded-xl border border-sand text-sm font-medium hover:bg-paper">上一步</button>
+              <button type="button" id="cr-next" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90">下一步：日期與預算 →</button>
+              <button type="submit" id="cr-submit" class="hidden w-full sm:w-auto px-5 py-2.5 rounded-xl bg-akane text-white text-sm font-medium hover:bg-akane/90">建立旅行房間</button>
+            </div>
           </div>
         </form>
       `);
@@ -2680,6 +2686,29 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         seoul:   { title: "首爾 4 天 3 夜美食購物行", sub: "弘大・聖水洞・景福宮・明洞・廣藏市場", days: 4, cur: "KRW", budget: 32000 },
         bangkok: { title: "曼谷 5 天 4 夜度假美食行", sub: "鄭王廟・ICONSIAM・洽圖洽・泰式按摩", days: 5, cur: "THB", budget: 30000 },
         blank:   { title: "我的全球自由行", sub: "自訂探索之旅", days: 5, cur: "USD", budget: 50000 }
+      };
+      let createStep = 1;
+      const setCreateStep = (step) => {
+        createStep = step === 2 ? 2 : 1;
+        document.querySelectorAll("[data-create-step]").forEach(section => {
+          section.classList.toggle("hidden", Number(section.dataset.createStep) !== createStep);
+        });
+        document.getElementById("cr-step-label").textContent = `第 ${createStep} 步，共 2 步`;
+        document.getElementById("cr-step-hint").textContent = createStep === 1 ? "選目的地與範本" : "設定日期與預算";
+        document.getElementById("cr-step-progress").style.width = createStep === 1 ? "50%" : "100%";
+        document.getElementById("cr-back").classList.toggle("hidden", createStep === 1);
+        document.getElementById("cr-next").classList.toggle("hidden", createStep === 2);
+        document.getElementById("cr-submit").classList.toggle("hidden", createStep === 1);
+      };
+      document.getElementById("cr-next").onclick = () => {
+        const titleInput = document.getElementById("cr-title");
+        if (!titleInput.reportValidity()) return;
+        setCreateStep(2);
+        document.getElementById("cr-start-date").focus({ preventScroll: true });
+      };
+      document.getElementById("cr-back").onclick = () => {
+        setCreateStep(1);
+        document.getElementById("cr-title").focus({ preventScroll: true });
       };
       document.querySelectorAll('input[name="template"]').forEach(radio => {
         radio.onchange = () => {
@@ -2978,7 +3007,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
     }
 
     // Add / Edit Itinerary Item Modal (Enforces Date-Scoped Permissions + Independent Currency)
-    function openItemModal(item = null) {
+    function openItemModal(item = null, options = {}) {
       if (!canEditItems()) return showToast("您目前為「僅限檢視」權限，無法編輯行程", "warn");
       const allowedDays = getMyAllowedDays();
       if (allowedDays.length === 0) {
@@ -2988,7 +3017,8 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         return showToast(`Day ${item.day} 已被主控者鎖定，您沒有此日期的編輯權限`, "warn");
       }
 
-      const isEdit = Boolean(item);
+      const isDuplicate = Boolean(item && options.duplicate);
+      const isEdit = Boolean(item) && !isDuplicate;
       const maxDays = Number(state.room?.daysCount || 5);
 
       let defaultDay = state.selectedDay > 0 && canEditDay(state.selectedDay)
@@ -2996,7 +3026,15 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         : allowedDays[0];
 
       const data = item
-        ? { ...item, category: normalizeCategory(item.category), cost: getItemCost(item), costCurrency: getItemCurrency(item, state.room) }
+        ? {
+            ...item,
+            day: canEditDay(item.day) ? Number(item.day) : defaultDay,
+            title: isDuplicate ? `${item.title || ""}（複製）` : item.title,
+            checked: isDuplicate ? false : Boolean(item.checked),
+            category: normalizeCategory(item.category),
+            cost: getItemCost(item),
+            costCurrency: getItemCurrency(item, state.room)
+          }
         : {
             day: defaultDay,
             startTime: "10:00",
@@ -3014,7 +3052,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div class="min-w-0">
-            <h3 class="font-serif text-lg font-bold">${isEdit ? "編輯行程項目" : "新增行程項目"}</h3>
+            <h3 class="font-serif text-lg font-bold">${isEdit ? "編輯行程項目" : isDuplicate ? "複製行程項目" : "快速新增行程"}</h3>
             ${!isOwner() ? `<div class="text-xs text-indigo mt-0.5 truncate">📅 您獲授權可編輯：${escapeHtml(formatAllowedDaysSummary(allowedDays, state.room.startDate))}</div>` : ""}
           </div>
           <button aria-label="關閉" id="m-close" class="p-2 rounded-lg hover:bg-paper text-stone shrink-0">✕</button>
@@ -3048,6 +3086,14 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
             <input name="title" required value="${escapeHtml(data.title || "")}" placeholder="例如：樂桃航空 MM922、淺草寺參拜" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-medium" />
           </div>
 
+          <div>
+            <label class="block text-xs font-medium text-stone mb-1">地點或地址（可略過）</label>
+            <input name="location" value="${escapeHtml(data.location || "")}" placeholder="輸入景點名稱或地址" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
+          </div>
+
+          <details class="rounded-xl border border-sand bg-washi/60 p-3.5 space-y-3" ${isEdit ? "open" : ""}>
+            <summary class="cursor-pointer text-xs font-medium text-indigo">更多安排：分類、費用、預約資訊</summary>
+            <div class="pt-3 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="min-w-0">
               <label class="block text-xs font-medium text-stone mb-1">分類</label>
@@ -3064,7 +3110,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           </div>
 
           <!-- Independent Cost + Favorite Currency Selector with Live Conversion Preview -->
-          <div class="p-3.5 rounded-xl bg-washi border border-sand space-y-2.5">
+          <div class="p-3.5 rounded-xl bg-ivory border border-sand space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <label class="text-xs font-medium text-sumi">預估花費</label>
               <div id="item-quick-cur-wrap" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
@@ -3083,22 +3129,20 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
               <label class="block text-xs font-medium text-stone mb-1">預約 / 訂房代號</label>
               <input name="bookingRef" value="${escapeHtml(data.bookingRef || "")}" placeholder="例如：REF-202604" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
             </div>
-            <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">地點或地址</label>
-              <input name="location" value="${escapeHtml(data.location || "")}" placeholder="輸入景點名稱或地址" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
-            </div>
           </div>
 
           <div>
             <label class="block text-xs font-medium text-stone mb-1">備註說明</label>
             <textarea name="notes" rows="2" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">${escapeHtml(data.notes || "")}</textarea>
           </div>
+            </div>
+          </details>
 
           <div class="pt-3 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 border-t border-sand">
             ${isEdit ? `<button type="button" id="item-del-btn" class="w-full sm:w-auto px-3.5 py-2.5 rounded-xl text-akane-ink hover:bg-akane/10 text-sm font-medium text-center">刪除此行程</button>` : `<div class="hidden sm:block"></div>`}
             <div class="flex flex-col-reverse sm:flex-row gap-2">
               <button type="button" id="m-cancel" class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-sand text-sm font-medium hover:bg-paper">取消</button>
-              <button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90">${isEdit ? "儲存變更" : "新增行程"}</button>
+              <button type="submit" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90">${isEdit ? "儲存變更" : isDuplicate ? "建立複本" : "新增行程"}</button>
             </div>
           </div>
         </form>
@@ -3244,7 +3288,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         // 寫入成功才關閉彈窗；版本衝突／斷線時保留表單內容，讓使用者可以再按一次儲存
         if (e.target.dataset.saving === "1") return;
         e.target.dataset.saving = "1";
-        const ok = await safeUpdateRoom({ items }, isEdit ? "行程已更新並同步" : "已新增行程並同步");
+        const ok = await safeUpdateRoom({ items }, isEdit ? "行程已更新並同步" : isDuplicate ? "已複製行程並同步" : "已新增行程並同步");
         e.target.dataset.saving = "";
         if (ok) closeModal();
       };
@@ -3605,9 +3649,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </button>
             ` : ""}
             ${dayEditable ? `
-              <button id="sh-edit" class="mt-3 mb-2 w-full py-2.5 rounded-xl text-xs text-stone hover:text-sumi hover:bg-paper transition">
-                ✏️ 編輯此行程詳細資料（含修改幣別）
-              </button>
+              <div class="mt-3 mb-2 grid grid-cols-2 gap-2">
+                <button id="sh-edit" class="py-2.5 rounded-xl text-xs text-stone hover:text-sumi hover:bg-paper transition border border-sand">✏️ 編輯行程</button>
+                <button id="sh-duplicate" class="py-2.5 rounded-xl text-xs text-indigo hover:bg-indigo/10 transition border border-indigo/25">＋ 複製行程</button>
+              </div>
             ` : `
               <div class="mt-3 mb-2 text-center text-xs text-stone">🔒 ${getMyRole() === "viewer" ? "僅限檢視模式" : `Day ${item.day} 已被主控者鎖定編輯`}：打卡將安全儲存於本機瀏覽器</div>
             `}
@@ -3642,6 +3687,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         document.getElementById("sh-edit").onclick = () => {
           closeBottomSheet();
           openItemModal(item);
+        };
+        document.getElementById("sh-duplicate").onclick = () => {
+          closeBottomSheet();
+          openItemModal(item, { duplicate: true });
         };
       }
     }
@@ -5008,6 +5057,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       }
       runCountUps();
     }
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && state.view === "workspace" && state.activeTab === "mobile") render();
+    });
     function renderNow() {
       const root = document.getElementById("app");
       if (state.view === "loading") {
@@ -5901,9 +5953,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                               </a>
                             ` : ""}
                             ${editable ? `
-                              <button data-edit-item="${escapeHtml(it.id)}" class="btn-edit-item px-3 py-1.5 rounded-lg border border-sand bg-washi hover:bg-paper text-xs font-medium text-sumi transition">
-                                編輯
-                              </button>
+                              <button data-duplicate-item="${escapeHtml(it.id)}" class="btn-duplicate-item px-2.5 py-1.5 rounded-lg border border-indigo/25 bg-indigo/5 hover:bg-indigo/10 text-xs font-medium text-indigo transition">複製</button>
+                              <button data-edit-item="${escapeHtml(it.id)}" class="btn-edit-item px-3 py-1.5 rounded-lg border border-sand bg-washi hover:bg-paper text-xs font-medium text-sumi transition">編輯</button>
                             ` : ""}
                           </div>
                         </div>
@@ -6062,6 +6113,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           if (item) openItemModal(item);
         };
       });
+      document.querySelectorAll(".btn-duplicate-item").forEach(btn => {
+        btn.onclick = () => {
+          const item = (state.room.items || []).find(i => i.id === btn.dataset.duplicateItem);
+          if (item) openItemModal(item, { duplicate: true });
+        };
+      });
     }
 
     // =========================================================================
@@ -6099,6 +6156,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         .sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
 
       const nextStopId = computeNextStopId(dayItems, r, state.mobileDay);
+      const nowNext = getMobileNowNext(dayItems, r, state.mobileDay);
       const dayRouteUrls = buildDayRouteUrls(dayItems);
 
       const ticketItems = items
@@ -6189,6 +6247,24 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               <span class="text-sm text-stone font-mono">共 ${dayItems.length} 項</span>
             </div>
 
+            ${dayItems.length ? `
+              <section class="rounded-2xl border border-indigo/25 bg-indigo/5 p-4 shadow-editorial" role="status" aria-live="polite" aria-label="目前與下一個行程">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-indigo">${nowNext.kind === "current" ? "現在進行中" : nowNext.kind === "done" ? "今日安排" : nowNext.kind === "upcoming" ? "這天的第一站" : nowNext.kind === "past" ? "這天的行程" : "下一站"}</div>
+                    ${nowNext.item ? `
+                      <div class="mt-1 font-serif text-base font-bold text-sumi break-words">${escapeHtml(nowNext.item.title)}</div>
+                      <div class="mt-1 text-xs font-mono text-stone">${escapeHtml(nowNext.item.startTime || "--:--")}${nowNext.item.endTime ? `–${escapeHtml(nowNext.item.endTime)}` : ""}${nowNext.item.location ? ` · ${escapeHtml(nowNext.item.location)}` : ""}</div>
+                    ` : `<div class="mt-1 font-serif text-base font-bold text-sumi">${dayItems.every(isItemChecked) ? "行程已完成" : "今天的安排已結束"}</div>`}
+                    ${nowNext.following ? `<div class="mt-2 text-xs text-stone">接著：${escapeHtml(nowNext.following.startTime || "--:--")} · ${escapeHtml(nowNext.following.title)}</div>` : ""}
+                  </div>
+                  ${nowNext.item ? `<button data-sheet-id="${escapeHtml(nowNext.item.id)}" class="sheet-trigger shrink-0 px-3 py-2 rounded-xl bg-indigo text-white text-xs font-medium">查看</button>` : ""}
+                </div>
+                <div class="mt-2 text-[11px] text-stone">行程進度依手機所在地時間顯示</div>
+                ${nowNext.item?.location ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(nowNext.item.location)}" target="_blank" rel="noopener" class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-indigo underline underline-offset-2">導航至此處 ↗</a>` : ""}
+              </section>
+            ` : ""}
+
             ${dayRouteUrls.length > 0 ? `
               <div class="flex flex-wrap gap-2" role="group" aria-label="當日工具">
                 ${dayRouteUrls.map((ru) => `
@@ -6213,7 +6289,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   const cost = getItemCost(it);
                   const itemCur = getItemCurrency(it, r);
                   const isFirst = idx === 0, isLast = idx === dayItems.length - 1;
-                  const transit = isLast ? null : describeTransit(transitBetween(it, dayItems[idx + 1]));
+                  const nextItem = isLast ? null : dayItems[idx + 1];
+                  const transit = nextItem ? describeTransit(transitBetween(it, nextItem)) : null;
+                  const transitRouteUrl = it.location && nextItem?.location
+                    ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(it.location)}&destination=${encodeURIComponent(nextItem.location)}&travelmode=transit`
+                    : "";
                   const dotCls = checked ? "is-done" : isNext ? "is-next" : "";
                   const timeStatus = checked ? "已完成" : isNext ? "下一站" : "";
                   const transitCls = {
@@ -6256,7 +6336,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                         <div></div>
                         <div class="tl-rail" aria-hidden="true"></div>
                         <div class="tl-body pb-2.5">
-                          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs ${transitCls[transit.kind]}"><span aria-hidden="true">${transit.icon}</span>${escapeHtml(transit.text)}</span>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs ${transitCls[transit.kind]}"><span aria-hidden="true">${transit.icon}</span>${escapeHtml(transit.text)}</span>
+                            ${transitRouteUrl ? `<a href="${transitRouteUrl.replace(/&/g, "&amp;")}" target="_blank" rel="noopener" class="text-xs font-medium text-indigo underline underline-offset-2">查看地圖路線與時間 ↗</a>` : ""}
+                          </div>
                         </div>
                       </li>
                     ` : ""}
@@ -6862,4 +6945,3 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         navigator.serviceWorker.register("./sw.js").catch((err) => console.info("Service worker 未啟用：", err && err.message));
       });
     }
-  
