@@ -1201,6 +1201,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       let preset = {
         title: "東京 5 天 4 夜自由行",
         subtitle: "淺草・晴空塔・澀谷・迪士尼・川越",
+        weatherPlace: "Tokyo, Japan",
         daysCount: 5,
         currency: "JPY",
         baseCurrency: "TWD",
@@ -1239,6 +1240,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         const d1 = "doc_sel_1";
         preset.title = "首爾 4 天 3 夜美食購物行";
         preset.subtitle = "弘大・聖水洞・景福宮・明洞・廣藏市場";
+        preset.weatherPlace = "Seoul, South Korea";
         preset.daysCount = 4;
         preset.currency = "KRW";
         preset.budgetBase = 32000;
@@ -1260,6 +1262,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         const d1 = "doc_bkk_1";
         preset.title = "曼谷 5 天 4 夜度假美食行";
         preset.subtitle = "鄭王廟・ICONSIAM・洽圖洽・高空酒吧・泰式按摩";
+        preset.weatherPlace = "Bangkok, Thailand";
         preset.daysCount = 5;
         preset.currency = "THB";
         preset.budgetBase = 30000;
@@ -1280,6 +1283,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       } else {
         preset.title = "我的全球自由行";
         preset.subtitle = "自訂行程規劃";
+        preset.weatherPlace = "";
         preset.daysCount = 5;
         preset.currency = "JPY";
         preset.budgetBase = 40000;
@@ -1298,6 +1302,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         roomId,
         title: options.title || preset.title,
         subtitle: options.subtitle !== undefined ? options.subtitle : preset.subtitle,
+        weatherPlace: String(options.weatherPlace ?? preset.weatherPlace ?? "").trim(),
         startDate: options.startDate || defaultTripStart(),
         daysCount,
         currency: finalCurrency,
@@ -2611,6 +2616,11 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
               <label class="block text-xs font-medium text-stone mb-1" for="cr-sub">想去的地方或旅途重點（可略過）</label>
               <input id="cr-sub" name="subtitle" value="淺草・晴空塔・澀谷・迪士尼・川越" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
             </div>
+            <div>
+              <label class="block text-xs font-medium text-stone mb-1" for="cr-weather-place">目的城市（每日天氣）</label>
+              <input id="cr-weather-place" name="weatherPlace" value="Tokyo, Japan" placeholder="例如：Kyoto, Japan" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
+              <div class="mt-1 text-[11px] text-stone">輸入城市與國家，預設會依範本帶入；建立後可在房間設定修改。</div>
+            </div>
           </section>
 
           <section data-create-step="2" class="hidden space-y-4" aria-label="設定日期與預算">
@@ -2682,10 +2692,10 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       }
 
       const tplPresets = {
-        tokyo:   { title: "東京 5 天 4 夜自由行", sub: "淺草・晴空塔・澀谷・迪士尼・川越", days: 5, cur: "JPY", budget: 45000 },
-        seoul:   { title: "首爾 4 天 3 夜美食購物行", sub: "弘大・聖水洞・景福宮・明洞・廣藏市場", days: 4, cur: "KRW", budget: 32000 },
-        bangkok: { title: "曼谷 5 天 4 夜度假美食行", sub: "鄭王廟・ICONSIAM・洽圖洽・泰式按摩", days: 5, cur: "THB", budget: 30000 },
-        blank:   { title: "我的全球自由行", sub: "自訂探索之旅", days: 5, cur: "USD", budget: 50000 }
+        tokyo:   { title: "東京 5 天 4 夜自由行", sub: "淺草・晴空塔・澀谷・迪士尼・川越", weatherPlace: "Tokyo, Japan", days: 5, cur: "JPY", budget: 45000 },
+        seoul:   { title: "首爾 4 天 3 夜美食購物行", sub: "弘大・聖水洞・景福宮・明洞・廣藏市場", weatherPlace: "Seoul, South Korea", days: 4, cur: "KRW", budget: 32000 },
+        bangkok: { title: "曼谷 5 天 4 夜度假美食行", sub: "鄭王廟・ICONSIAM・洽圖洽・泰式按摩", weatherPlace: "Bangkok, Thailand", days: 5, cur: "THB", budget: 30000 },
+        blank:   { title: "我的全球自由行", sub: "自訂探索之旅", weatherPlace: "", days: 5, cur: "USD", budget: 50000 }
       };
       let createStep = 1;
       const setCreateStep = (step) => {
@@ -2716,6 +2726,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           if (!p) return;
           document.getElementById("cr-title").value = p.title;
           document.getElementById("cr-sub").value = p.sub;
+          document.getElementById("cr-weather-place").value = p.weatherPlace;
           document.getElementById("cr-days").value = p.days;
           curEl.value = p.cur;
           document.getElementById("cr-budget").value = p.budget;
@@ -2744,6 +2755,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           template: fd.get("template"),
           title: fd.get("title").trim(),
           subtitle: fd.get("subtitle").trim(),
+          weatherPlace: fd.get("weatherPlace").trim(),
           startDate: fd.get("startDate"),
           daysCount: Number(fd.get("daysCount")),
           currency: fd.get("currency"),
@@ -2789,6 +2801,11 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
             <div class="sm:col-span-2">
               <label class="block text-xs font-medium text-stone mb-1">副標題／旅途重點</label>
               <input name="subtitle" ${dis} value="${escapeHtml(r.subtitle || "")}" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm disabled:opacity-65 focus:outline-none focus:border-indigo" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-stone mb-1">每日天氣城市</label>
+              <input name="weatherPlace" ${dis} value="${escapeHtml(r.weatherPlace || "")}" placeholder="例如：Kyoto, Japan" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm disabled:opacity-65 focus:outline-none focus:border-indigo" />
+              <p class="mt-1 text-[11px] text-stone">輸入城市與國家，例如 Kyoto, Japan；留空即可關閉每日天氣。</p>
             </div>
             <div class="min-w-0">
               <label class="block text-xs font-medium text-stone mb-1">出發日期</label>
@@ -2925,6 +2942,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           const updatePayload = {
             title: fd.get("title").trim() || "未命名行程",
             subtitle: fd.get("subtitle").trim(),
+            weatherPlace: String(fd.get("weatherPlace") || "").trim(),
             startDate: fd.get("startDate"),
             daysCount: newDays,
             currency: fd.get("currency"),
@@ -5720,8 +5738,108 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // =========================================================================
     // TAB 1: DASHBOARD (Mobile -> Tablet 2-Col KPI -> Desktop 12-Col Studio)
     // =========================================================================
+    const tripWeatherCache = new Map();
+    const tripWeatherGeocodeCache = new Map();
+    const tripWeatherRequests = new Map();
+    function tripWeatherIsoDate(startDate, dayNum) {
+      const match = String(startDate || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return "";
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Number(dayNum) - 1);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    }
+    function tripWeatherIcon(code) {
+      if (code === 0) return "☀️";
+      if (code === 1) return "🌤️";
+      if (code === 2) return "⛅";
+      if (code === 3) return "☁️";
+      if (code === 45 || code === 48) return "🌫️";
+      if (code >= 51 && code <= 67) return "🌧️";
+      if (code >= 71 && code <= 77) return "❄️";
+      if (code >= 80 && code <= 82) return "🌦️";
+      if (code === 85 || code === 86) return "🌨️";
+      if (code >= 95) return "⛈️";
+      return "🌡️";
+    }
+    async function loadTripWeather(room, force = false) {
+      const roomId = state.roomId;
+      const place = String(room.weatherPlace || "").trim();
+      const statusEl = document.getElementById("trip-weather-status");
+      const dateEls = [...document.querySelectorAll("[data-weather-day]")];
+      if (!place) {
+        if (statusEl) statusEl.textContent = isOwner() ? "設定城市以查看每日天氣" : "等待主控者設定天氣城市";
+        dateEls.forEach(el => { el.textContent = "設定城市"; el.title = "請在房間設定中輸入每日天氣城市"; });
+        return;
+      }
+      dateEls.forEach(el => { el.textContent = "載入中"; });
+      if (statusEl) statusEl.textContent = `正在查詢 ${place} 天氣…`;
+      const cacheKey = place.toLocaleLowerCase();
+      const requestKey = `${roomId}:${cacheKey}`;
+      try {
+        let geo = tripWeatherGeocodeCache.get(cacheKey);
+        if (!geo) {
+          const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
+          geoUrl.search = new URLSearchParams({ name: place, count: "1", language: "zh", format: "json" });
+          const geoRes = await fetch(geoUrl);
+          if (!geoRes.ok) throw new Error("城市查詢失敗");
+          const geoData = await geoRes.json();
+          geo = geoData.results?.[0];
+          if (!geo) throw new Error("找不到這個城市，請輸入城市與國家名稱");
+          tripWeatherGeocodeCache.set(cacheKey, geo);
+        }
+        const cached = tripWeatherCache.get(cacheKey);
+        let forecast = !force && cached && Date.now() - cached.savedAt < 30 * 60 * 1000 ? cached.data : null;
+        if (!forecast) {
+          let request = tripWeatherRequests.get(requestKey);
+          if (!request || force) {
+            const forecastUrl = new URL("https://api.open-meteo.com/v1/forecast");
+            forecastUrl.search = new URLSearchParams({
+              latitude: String(geo.latitude), longitude: String(geo.longitude),
+              daily: "weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max",
+              forecast_days: "16", timezone: "auto"
+            });
+            request = fetch(forecastUrl).then(async res => {
+              if (!res.ok) throw new Error("天氣預報暫時無法取得");
+              return res.json();
+            });
+            tripWeatherRequests.set(requestKey, request);
+          }
+          try { forecast = await request; }
+          finally { if (tripWeatherRequests.get(requestKey) === request) tripWeatherRequests.delete(requestKey); }
+          tripWeatherCache.set(cacheKey, { data: forecast, savedAt: Date.now() });
+        }
+        if (state.roomId !== roomId) return;
+        const daily = forecast.daily || {};
+        const byDate = new Map((daily.time || []).map((date, i) => [date, {
+          code: Number(daily.weather_code?.[i]), min: daily.temperature_2m_min?.[i],
+          max: daily.temperature_2m_max?.[i], rain: daily.precipitation_probability_max?.[i]
+        }]));
+        dateEls.forEach(el => {
+          const day = byDate.get(el.dataset.weatherDay);
+          if (!day) {
+            el.textContent = "無預報";
+            el.title = "此日期超出 Open-Meteo 目前最多 16 天的預報範圍";
+            return;
+          }
+          const tempText = Number.isFinite(Number(day.min)) && Number.isFinite(Number(day.max)) ? `${Math.round(day.min)}–${Math.round(day.max)}°` : "—°";
+          const rainText = Number.isFinite(Number(day.rain)) ? `${Math.round(day.rain)}%` : "—%";
+          el.textContent = `${tripWeatherIcon(day.code)} ${tempText} · ${rainText}`;
+          el.title = `${el.dataset.weatherDay} · ${geo.name}${geo.country ? `, ${geo.country}` : ""} · ${tempText} · 降雨機率 ${rainText}`;
+        });
+        if (statusEl) statusEl.textContent = `天氣：${geo.name}${geo.country ? `, ${geo.country}` : ""} · Open-Meteo`;
+      } catch (err) {
+        if (state.roomId !== roomId) return;
+        if (statusEl) statusEl.textContent = err.message || "天氣暫時無法載入";
+        dateEls.forEach(el => { el.textContent = "暫不可用"; el.title = err.message || "天氣暫時無法載入"; });
+      }
+    }
+    let dayFilterScrollLeft = 0;
+    let dayFilterScrollRoomId = null;
     function renderDashboardTab(container) {
       const r = state.room;
+      if (dayFilterScrollRoomId !== state.roomId) {
+        dayFilterScrollRoomId = state.roomId;
+        dayFilterScrollLeft = 0;
+      }
       const role = getMyRole();
       const items = (r.items || []).slice();
       const maxDays = Number(r.daysCount || 5);
@@ -5856,22 +5974,34 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         <!-- Main Studio Split: 12-Col on Desktop (8 Timeline + 4 Sticky Budget Sidebar), Stacked on Mobile/Tablet -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
           <div class="lg:col-span-8 space-y-4 min-w-0">
-            <!-- Day Filter Pills (Edge-to-edge horizontal scroll on mobile) -->
-            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+            <!-- Day Filter Pills: one row with desktop arrows and touch scrolling on phones -->
+            <div class="flex items-center gap-2 min-w-0 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
               <button data-day="0" class="day-pill px-3.5 py-2 rounded-xl text-xs font-medium border transition whitespace-nowrap shrink-0 ${state.selectedDay === 0 ? "bg-sumi text-washi border-sumi font-bold" : "bg-ivory text-sumi border-sand hover:bg-paper"}">
                 全部天數 (${items.length})
               </button>
-              ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
-                const di = getDayDateInfo(r.startDate, d);
-                const cnt = items.filter(it => Number(it.day) === d).length;
-                const lockedForMe = role === "editor" && !canEditDay(d);
-                return `
-                  <button data-day="${d}" class="day-pill px-3.5 py-2 rounded-xl text-xs font-medium border transition whitespace-nowrap shrink-0 flex items-center gap-1.5 ${state.selectedDay === d ? "bg-indigo text-white border-indigo font-bold" : "bg-ivory text-sumi border-sand hover:bg-paper"}">
-                    <span>Day ${d} · ${di.short} (${cnt})</span>
-                    ${lockedForMe ? `<span title="此日期已鎖定編輯">🔒</span>` : ""}
-                  </button>
-                `;
-              }).join("")}
+              <button type="button" id="day-filter-prev" aria-label="向左移動日期" title="向左移動日期" class="hidden lg:inline-flex shrink-0 w-8 h-8 items-center justify-center rounded-full border border-sand bg-ivory text-stone hover:bg-paper disabled:opacity-35 disabled:cursor-default transition">‹</button>
+              <div id="day-filter-scroll" class="flex flex-1 min-w-0 items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth py-1">
+                ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
+                  const di = getDayDateInfo(r.startDate, d);
+                  const cnt = items.filter(it => Number(it.day) === d).length;
+                  const lockedForMe = role === "editor" && !canEditDay(d);
+                  return `
+                    <button data-day="${d}" class="day-pill shrink-0 min-w-[7.5rem] px-3 py-2 rounded-xl text-xs border transition whitespace-nowrap flex flex-col items-center justify-center gap-1 ${state.selectedDay === d ? "bg-indigo text-white border-indigo font-bold" : "bg-ivory text-sumi border-sand hover:bg-paper"}">
+                      <span class="flex items-center gap-1.5">Day ${d}<span class="font-mono text-[11px] ${state.selectedDay === d ? "opacity-80" : "text-stone"}">(${cnt})</span>${lockedForMe ? `<span title="此日期已鎖定編輯" aria-label="此日期已鎖定編輯">🔒</span>` : ""}</span>
+                      <span class="text-[11px] ${state.selectedDay === d ? "opacity-90" : "text-stone"}">${di.short}</span>
+                      <span data-weather-day="${tripWeatherIsoDate(r.startDate, d)}" class="text-[10px] leading-tight ${state.selectedDay === d ? "opacity-90" : "text-stone"}">載入中</span>
+                    </button>
+                  `;
+                }).join("")}
+              </div>
+              <button type="button" id="day-filter-next" aria-label="向右移動日期" title="向右移動日期" class="hidden lg:inline-flex shrink-0 w-8 h-8 items-center justify-center rounded-full border border-sand bg-ivory text-stone hover:bg-paper disabled:opacity-35 disabled:cursor-default transition">›</button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-stone">
+              <span id="trip-weather-status" role="status" aria-live="polite">${r.weatherPlace ? `每日天氣 · ${escapeHtml(r.weatherPlace)}` : (role === "owner" ? "設定城市以查看每日天氣" : "等待主控者設定天氣城市")}</span>
+              <div class="flex items-center gap-2">
+                ${role === "owner" ? `<button type="button" id="btn-weather-settings" class="underline underline-offset-2 hover:text-sumi">設定城市</button>` : ""}
+                ${r.weatherPlace ? `<button type="button" id="btn-weather-refresh" class="underline underline-offset-2 hover:text-sumi">↻ 更新天氣</button>` : ""}
+              </div>
             </div>
 
             <!-- Search, Category/Status Filters & Desktop/Tablet Add CTA -->
@@ -6046,6 +6176,30 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       document.getElementById("btn-export-ics").onclick = () => exportRoomIcs(r, null);
       document.getElementById("btn-import-json").onclick = triggerImportRoomJsonBackup;
 
+      const dayFilterScroll = document.getElementById("day-filter-scroll");
+      const dayFilterPrev = document.getElementById("day-filter-prev");
+      const dayFilterNext = document.getElementById("day-filter-next");
+      if (dayFilterScroll) {
+        dayFilterScroll.scrollLeft = dayFilterScrollLeft;
+        dayFilterScrollLeft = dayFilterScroll.scrollLeft;
+        const syncDayFilterArrows = () => {
+          dayFilterScrollLeft = dayFilterScroll.scrollLeft;
+          const atStart = dayFilterScroll.scrollLeft <= 1;
+          const atEnd = dayFilterScroll.scrollLeft + dayFilterScroll.clientWidth >= dayFilterScroll.scrollWidth - 2;
+          if (dayFilterPrev) dayFilterPrev.disabled = atStart;
+          if (dayFilterNext) dayFilterNext.disabled = atEnd;
+        };
+        if (dayFilterPrev) dayFilterPrev.onclick = () => dayFilterScroll.scrollBy({ left: -Math.max(180, Math.round(dayFilterScroll.clientWidth * 0.7)), behavior: "smooth" });
+        if (dayFilterNext) dayFilterNext.onclick = () => dayFilterScroll.scrollBy({ left: Math.max(180, Math.round(dayFilterScroll.clientWidth * 0.7)), behavior: "smooth" });
+        dayFilterScroll.addEventListener("scroll", syncDayFilterArrows, { passive: true });
+        requestAnimationFrame(syncDayFilterArrows);
+      }
+      const weatherSettingsBtn = document.getElementById("btn-weather-settings");
+      if (weatherSettingsBtn) weatherSettingsBtn.onclick = openRoomSettingsModal;
+      const weatherRefreshBtn = document.getElementById("btn-weather-refresh");
+      if (weatherRefreshBtn) weatherRefreshBtn.onclick = () => loadTripWeather(r, true);
+      loadTripWeather(r);
+
       document.getElementById("btn-split-dec").onclick = () => {
         state.splitCount = Math.max(1, activeSplit - 1);
         render();
@@ -6060,7 +6214,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       });
 
       document.querySelectorAll(".day-pill").forEach(btn => {
-        btn.onclick = () => { state.selectedDay = Number(btn.dataset.day); render(); };
+        btn.onclick = () => {
+          if (dayFilterScroll) dayFilterScrollLeft = dayFilterScroll.scrollLeft;
+          state.selectedDay = Number(btn.dataset.day);
+          render();
+        };
       });
 
       const searchInput = document.getElementById("dash-search");
