@@ -51,7 +51,7 @@ service cloud.firestore {
 
       // 更新房間：
       // 1) 主控者可修改全部（但不可竄改 ownerUid）
-      // 2) 共同編輯者僅可修改 items / rawDocs / updatedAt / updatedBy
+      // 2) 共同編輯者僅可修改 items / rawDocs / shoppingList / updatedAt / updatedBy
       // 3) 首次憑邀請碼加入的旅伴僅可寫入自己的 members.<uid>
       //    [修改] 原本只限制「只改 members 欄位」，新旅伴仍可改別人的角色或把自己設成 editor；
       //    現在限制：只能新增「自己」這一筆，且角色必須等於 joinRole（editor 或 viewer）
@@ -61,7 +61,7 @@ service cloud.firestore {
                     && request.resource.size() < 512000
                     && (
                       isOwner(resource.data)
-                      || (isEditor(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'rawDocs', 'updatedAt', 'updatedBy']))
+                      || (isEditor(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'rawDocs', 'shoppingList', 'updatedAt', 'updatedBy']))
                       || (
                         ('members' in resource.data)
                         && !(request.auth.uid in resource.data.members)
@@ -104,6 +104,31 @@ service cloud.firestore {
                         || isOwner(getRoomData())
                       );
       }
+    }
+
+    // 公開手機旅伴快照只包含行程顯示欄位，不包含預約代碼、票券、成員或原始筆記。
+    // 文件 ID 是主控者產生的高熵分享 token；公開訪客只能 get，不能列出或寫入。
+    match /publicCompanions/{shareToken} {
+      function linkedRoomExists() {
+        return request.resource.data.roomId is string
+          && exists(/databases/$(database)/documents/rooms/$(request.resource.data.roomId));
+      }
+      function canPublish() {
+        return isSignedIn()
+          && linkedRoomExists()
+          && (isOwner(get(/databases/$(database)/documents/rooms/$(request.resource.data.roomId)).data)
+            || isEditor(get(/databases/$(database)/documents/rooms/$(request.resource.data.roomId)).data))
+          && request.resource.data.keys().hasOnly(['roomId', 'title', 'subtitle', 'startDate', 'daysCount', 'currency', 'baseCurrency', 'exchangeRate', 'items', 'updatedAt'])
+          && request.resource.data.items is list
+          && request.resource.size() < 450000;
+      }
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if canPublish();
+      allow delete: if isSignedIn()
+        && resource.data.roomId is string
+        && exists(/databases/$(database)/documents/rooms/$(resource.data.roomId))
+        && isOwner(get(/databases/$(database)/documents/rooms/$(resource.data.roomId)).data);
     }
 
     match /{document=**} {

@@ -94,7 +94,19 @@ export const SVG_ICONS = {
   save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
   chart: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>'
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',
+  building: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 21V9h6v12M7 7h.01M12 7h.01M17 7h.01M7 11h.01M17 11h.01M7 15h.01M17 15h.01"/>',
+  utensils: '<path d="M3 2v7a4 4 0 0 0 4 4v9M7 2v11M11 2v7a4 4 0 0 1-4 4M16 2v20M16 2c3 2 5 5 5 9h-5"/>',
+  bag: '<path d="M5 8h14l1 13H4L5 8zM9 8V6a3 3 0 0 1 6 0v2"/>',
+  calculator: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h.01M16 19h.01"/>',
+  package: '<path d="m12 3 9 5-9 5-9-5 9-5zM3 8v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5"/>',
+  zap: '<path d="m13 2-3 8h7l-6 12 1-9H5l8-11z"/>',
+  train: '<rect x="4" y="2" width="16" height="17" rx="4"/><path d="M8 19l-2 3M16 19l2 3M4 11h16M8 6h.01M16 6h.01M8 15h.01M16 15h.01"/>',
+  bus: '<path d="M5 17V5a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v12M5 10h14M7 17v3M17 17v3M5 17h14"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/>',
+  car: '<path d="m5 11 1.5-5h11L19 11M3 11h18v7H3zM6 18v2M18 18v2"/><circle cx="7" cy="14" r="1"/><circle cx="17" cy="14" r="1"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="m12 7-2 5 4 2 2 6M10 12l-4 4-3 1M12 8l4 2 3 3"/>',
+  ship: '<path d="M3 17h18l-3 4H6zM5 17V9l7-4 7 4v8M12 5V2M8 11h.01M12 11h.01M16 11h.01"/>',
+  hourglass: '<path d="M6 2h12M6 22h12M7 2c0 5 2 7 5 10-3 3-5 5-5 10M17 2c0 5-2 7-5 10 3 3 5 5 5 10"/>'
 };
 
 // 介面用 emoji → 圖示（行程分類／交通方式的 emoji 與品牌 ⛩️ 保留原樣）
@@ -102,7 +114,9 @@ export const EMOJI_TO_ICON = {
   "🔒":"lock","✕":"x","✗":"x","⚠️":"alert","💱":"swap","✏️":"pencil","✓":"check","📄":"file","📲":"phone","📱":"phone",
   "👁️":"eye","⚙️":"sliders","📅":"calendar","🗓️":"calendar","📍":"pin","🔄":"refresh","🎫":"ticket","🎟️":"ticket",
   "👑":"crown","🧭":"compass","📋":"clipboard","🗺️":"map","✈️":"plane","🕒":"clock","📤":"upload","📥":"download",
-  "👥":"users","🔍":"search","💾":"save","📊":"chart","🛡️":"shield","📂":"folder"
+  "👥":"users","🔍":"search","💾":"save","📊":"chart","🛡️":"shield","📂":"folder",
+  "🏨":"building","🍜":"utensils","🛍️":"bag","🧮":"calculator","📦":"package","⚡":"zap",
+  "🚆":"train","🚌":"bus","🚕":"car","🚗":"car","🚶":"walk","⛴️":"ship","⏳":"hourglass"
 };
 
 export const ICON_SKIP = new Set(["OPTION", "TEXTAREA", "SCRIPT", "STYLE", "SVG", "TITLE", "INPUT", "SELECT"]);

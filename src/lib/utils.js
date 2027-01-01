@@ -150,8 +150,8 @@ export function describeTransit(seg) {
   }
   if (seg.sameLoc || seg.gap === 0) return null;
   if (seg.gap >= TRANSIT_FREE_MINS) return { kind: "free", icon: "☕", text: `空檔 ${formatTransitMins(seg.gap)}` };
-  if (!seg.hasBoth) return { kind: "move", icon: "⏱", text: `間隔約 ${formatTransitMins(seg.gap)}` };
-  return { kind: "move", icon: seg.mode ? seg.mode.icon : "🧭", text: `約 ${formatTransitMins(seg.gap)}・${seg.mode ? seg.mode.label : "移動"}` };
+  if (!seg.hasBoth) return { kind: "move", icon: "⏱", text: `行程空檔 ${formatTransitMins(seg.gap)}` };
+  return { kind: "move", icon: seg.mode ? seg.mode.icon : "🧭", text: `空檔 ${formatTransitMins(seg.gap)}・建議查看交通` };
 }
 
 // 補強檢查：缺結束時間的項目以預設時長推算重疊；相鄰行程地點不同且間隔不足 20 分鐘則警示
