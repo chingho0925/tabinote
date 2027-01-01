@@ -1381,6 +1381,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         items: tpl === "blank" ? [] : preset.items,
         rawDocs: tpl === "blank" ? [] : preset.rawDocs,
         shoppingList: [],
+        vouchers: [],
         updatedAt: nowIso,
         updatedBy: user.displayName || "旅行主控者"
       };
@@ -1895,7 +1896,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
 
     // 寫入佇列：連續快速操作時依序執行，前一筆寫回 state.room 後才送下一筆，避免自己與自己版本衝突。
     // 1) 傳入「函式」(room) => patch 時，輪到執行當下才依最新 state.room 計算（成員／日期權限一律用這種寫法，避免舊快照復活被移出的成員）。
-    // 2) 傳入物件時：排隊期間若是「別的裝置」更新了房間就拒絕寫入；若只是自己的前一筆寫入，items / rawDocs / shoppingList 以 id 為單位重新套用到最新資料。
+    // 2) 傳入物件時：排隊期間若是「別的裝置」更新了房間就拒絕寫入；若只是自己的前一筆寫入，清單陣列以 id 為單位重新套用到最新資料。
     // 回傳「當次呼叫專屬」的結果物件：{ ok, offline, code }，不再使用跨呼叫共用的旗標。
     let writeQueue = Promise.resolve();
     let pendingWrites = 0;
@@ -1906,7 +1907,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       const baseVer = state.room?.updatedAt ?? null;
       const baseSnap = {};
       if (!isFn) {
-        ["items", "rawDocs", "shoppingList"].forEach(k => { if (input && Array.isArray(input[k]) && Array.isArray(state.room?.[k])) baseSnap[k] = state.room[k]; });
+        ["items", "rawDocs", "shoppingList", "vouchers"].forEach(k => { if (input && Array.isArray(input[k]) && Array.isArray(state.room?.[k])) baseSnap[k] = state.room[k]; });
       }
       pendingWrites++;
       const abort = (code) => ({ ok: false, offline: false, code });
@@ -3886,7 +3887,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         budgetBase: room.budgetBase,
         items: room.items || [],
         rawDocs: room.rawDocs || [],
-        shoppingList: room.shoppingList || []
+        shoppingList: room.shoppingList || [],
+        vouchers: room.vouchers || []
       };
       const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -4001,6 +4003,17 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               createdBy: String(item.createdBy || "備份匯入").slice(0, 80),
               createdAt: new Date().toISOString()
             }));
+          const validVouchers = (Array.isArray(parsed.vouchers) ? parsed.vouchers : [])
+            .slice(0, 100)
+            .filter(v => v && typeof v === "object" && String(v.title || "").trim())
+            .map(v => ({
+              id: newId("voucher_"),
+              title: String(v.title || "").trim().slice(0, 120),
+              code: String(v.code || "").trim().slice(0, 300),
+              imageData: typeof v.imageData === "string" && v.imageData.startsWith("data:image/") && v.imageData.length < 180000 ? v.imageData : "",
+              linkedItemId: String(v.linkedItemId || "").slice(0, 100),
+              createdAt: new Date().toISOString()
+            }));
 
           if (validItems.length === 0 && validShoppingItems.length === 0) {
             return showToast("備份檔內沒有您目前權限可匯入的行程或購物項目", "warn");
@@ -4014,7 +4027,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               // id 沿用上方 newId("it_") 產生的值（UUID），不再用 4 碼亂數覆寫以免撞號
               await safeUpdateRoom(room => ({
                 items: [...(room.items || []), ...validItems],
-                shoppingList: [...(room.shoppingList || []), ...validShoppingItems]
+                shoppingList: [...(room.shoppingList || []), ...validShoppingItems],
+                vouchers: [...(room.vouchers || []), ...validVouchers]
               }), `已成功合併匯入 ${validItems.length} 筆行程與 ${validShoppingItems.length} 項購物內容！`);
             }
           );
@@ -5588,6 +5602,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               ${renderTabBtn("dashboard", "📊 行程儀表板")}
               ${renderTabBtn("mobile", "📱 手機旅伴模式")}
               ${renderTabBtn("shopping", `🛍️ 購物清單${shoppingOpenCount ? ` (${shoppingOpenCount})` : ""}`)}
+              ${renderTabBtn("vouchers", "🎫 票券與憑證")}
               ${renderTabBtn("members", ownerMode ? `👥 成員與權限 (${memberCount})` : `👥 成員 (${memberCount})`)}
               ${canSeeOwnerConsole ? renderTabBtn("owner", `🛡️ 主控校對後台${unverifiedCount > 0 ? ` (${unverifiedCount})` : ""}`) : ""}
             </div>
@@ -5634,10 +5649,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
         <!-- Mobile Fixed Bottom Navigation Bar (< 768px) -->
         <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-ivory/95 backdrop-blur-xs border-t border-sand pb-safe shadow-float" aria-label="主要功能導覽">
-          <div class="grid ${canSeeOwnerConsole ? "grid-cols-5" : "grid-cols-4"} h-16">
+          <div class="grid ${canSeeOwnerConsole ? "grid-cols-6" : "grid-cols-5"} h-16">
             ${renderMobileBottomNavBtn("dashboard", "📊", "行程", 0)}
             ${renderMobileBottomNavBtn("mobile", "📱", "旅伴", 0)}
             ${renderMobileBottomNavBtn("shopping", "🛍️", "購物", shoppingOpenCount)}
+            ${renderMobileBottomNavBtn("vouchers", "🎫", "票券", 0)}
             ${renderMobileBottomNavBtn("members", "👥", ownerMode ? "成員權限" : "成員", memberCount)}
             ${canSeeOwnerConsole ? renderMobileBottomNavBtn("owner", "🛡️", "後台", unverifiedCount) : ""}
           </div>
@@ -5757,6 +5773,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         if (state.activeTab === "dashboard") renderDashboardTab(container);
         else if (state.activeTab === "mobile") renderMobileCompanionTab(container, false);
         else if (state.activeTab === "shopping") renderShoppingTab(container);
+        else if (state.activeTab === "vouchers") renderVouchersTab(container);
         else if (state.activeTab === "members") renderMembersTab(container);
         else if (state.activeTab === "owner" && canSeeOwnerConsole) renderOwnerConsoleTab(container);
         else {
@@ -6571,8 +6588,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <button data-msub="itinerary" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
               🗓️ 隨身行程${isDesktopSplit ? "與「済」打卡" : "<br/>與「済」打卡"}
             </button>
-            <button data-msub="tickets" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "tickets" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
-              🎫 電子票券${isDesktopSplit ? "與憑證夾" : "<br/>與憑證夾"}
+            <button data-tab="vouchers" class="py-2.5 px-2 rounded-xl text-xs font-medium transition text-stone">
+              🎫 票券與憑證
             </button>
             ${!isDesktopSplit ? `
               <button data-msub="converter" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "converter" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
@@ -6998,6 +7015,109 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         "清除已購買項目",
         async () => safeUpdateRoom(room => ({ shoppingList: (room.shoppingList || []).filter(item => !item.checked) }), "已清除已購買項目")
       );
+    }
+
+    function renderVouchersTab(container) {
+      const room = state.room;
+      const vouchers = Array.isArray(room.vouchers) ? room.vouchers : [];
+      const canEdit = isOwner();
+      const items = Array.isArray(room.items) ? room.items : [];
+      const itemById = new Map(items.map(item => [item.id, item]));
+      container.innerHTML = `
+        <div class="max-w-4xl mx-auto space-y-4 sm:space-y-5">
+          <section class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial">
+            <h2 class="font-serif text-xl sm:text-2xl font-bold text-sumi">票券與憑證</h2>
+            <p class="mt-1 text-sm text-stone">集中保存自行加入的電子票券圖片或憑證序號；需要時可選擇連結到行程。</p>
+            ${canEdit ? `
+              <form id="voucher-add-form" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="sm:col-span-2">
+                  <label for="voucher-title" class="block text-xs font-medium text-stone mb-1">票券名稱</label>
+                  <input id="voucher-title" name="title" required maxlength="120" placeholder="例如：美術館門票、機場接送憑證" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label for="voucher-code" class="block text-xs font-medium text-stone mb-1">序號或憑證文字（選填）</label>
+                  <input id="voucher-code" name="code" maxlength="300" placeholder="可貼上訂位代碼、票券序號或核銷碼" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
+                </div>
+                <div>
+                  <label for="voucher-image" class="block text-xs font-medium text-stone mb-1">票券圖檔（選填）</label>
+                  <input id="voucher-image" name="image" type="file" accept="image/*" class="w-full text-xs text-stone file:mr-2 file:rounded-lg file:border-0 file:bg-paper file:px-3 file:py-2 file:text-sumi" />
+                  <p class="mt-1 text-[11px] text-stone">圖片會縮小保存；每張最多約 120 KB。</p>
+                </div>
+                <div>
+                  <label for="voucher-item" class="block text-xs font-medium text-stone mb-1">連結行程（選填）</label>
+                  <select id="voucher-item" name="linkedItemId" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
+                    <option value="">不連結行程</option>
+                    ${items.map(item => `<option value="${escapeHtml(item.id)}">Day ${escapeHtml(String(item.day || "?"))} · ${escapeHtml(item.title || "未命名行程")}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="sm:col-span-2 flex flex-wrap items-center gap-3">
+                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90 transition">＋ 加入票券</button>
+                  <span class="text-xs text-stone">可只填序號、只上傳圖片，或同時提供兩者。</span>
+                </div>
+              </form>
+            ` : `<div class="mt-3 rounded-xl border border-indigo/20 bg-indigo/5 px-4 py-3 text-xs text-indigo">只有行程主控者可以新增或刪除票券；旅伴可以查看與複製憑證。</div>`}
+          </section>
+          ${vouchers.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${vouchers.map(voucher => {
+            const linked = voucher.linkedItemId ? itemById.get(voucher.linkedItemId) : null;
+            return `<article class="bg-ivory border border-sand rounded-2xl p-4 shadow-editorial space-y-3">
+              <div class="flex items-start justify-between gap-3"><h3 class="font-serif text-base font-bold text-sumi break-words">${escapeHtml(voucher.title || "未命名票券")}</h3>${canEdit ? `<button type="button" data-voucher-delete="${escapeHtml(voucher.id)}" class="shrink-0 rounded-lg px-2.5 py-1.5 text-xs text-stone hover:bg-akane/10 hover:text-akane-ink" aria-label="刪除票券">刪除</button>` : ""}</div>
+              ${voucher.code ? `<div class="flex flex-wrap items-center gap-2 rounded-xl border border-sand bg-washi/60 p-3"><span class="min-w-0 flex-1 break-all font-mono text-sm font-bold text-indigo">${escapeHtml(voucher.code)}</span><button type="button" data-voucher-copy="${escapeHtml(voucher.id)}" class="rounded-lg border border-sand bg-ivory px-2.5 py-1.5 text-xs font-medium">複製序號</button></div>` : ""}
+              ${voucher.imageData ? `<a href="${escapeHtml(voucher.imageData)}" target="_blank" rel="noopener" class="block"><img src="${escapeHtml(voucher.imageData)}" alt="${escapeHtml(voucher.title || "票券圖檔")}" loading="lazy" class="max-h-72 w-full rounded-xl border border-sand bg-white object-contain" /><span class="mt-1 block text-xs text-indigo">開啟原尺寸圖片 ↗</span></a>` : ""}
+              ${linked ? `<div class="border-t border-sand pt-2 text-xs text-stone">連結行程：<span class="font-medium text-sumi">Day ${escapeHtml(String(linked.day || "?"))} · ${escapeHtml(linked.title || "未命名行程")}</span></div>` : ""}
+              ${!voucher.code && !voucher.imageData ? `<p class="text-xs text-stone">此票券尚未附上序號或圖片。</p>` : ""}
+            </article>`;
+          }).join("")}</div>` : `<section class="rounded-2xl border border-dashed border-sand bg-ivory px-5 py-12 text-center"><p class="font-medium text-sumi">目前沒有票券與憑證</p><p class="mt-1 text-xs text-stone">加入後會集中顯示在這裡，並可選擇連結到某個行程。</p></section>`}
+        </div>`;
+
+      const form = document.getElementById("voucher-add-form");
+      if (form) form.onsubmit = async event => {
+        event.preventDefault();
+        const title = String(form.elements.title.value || "").trim().slice(0, 120);
+        const code = String(form.elements.code.value || "").trim().slice(0, 300);
+        const file = form.elements.image.files?.[0];
+        const linkedItemId = String(form.elements.linkedItemId.value || "");
+        if (!title) return;
+        let imageData = "";
+        if (file) {
+          if (!file.type.startsWith("image/")) return showToast("請選擇圖片檔", "warn");
+          try {
+            const bitmap = await createImageBitmap(file);
+            const scale = Math.min(1, 1440 / Math.max(bitmap.width, bitmap.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            bitmap.close();
+            imageData = canvas.toDataURL("image/jpeg", 0.72);
+            if (imageData.length > 165000) imageData = canvas.toDataURL("image/jpeg", 0.52);
+            if (imageData.length > 165000) return showToast("圖片仍太大，請裁切或縮小後再上傳", "warn");
+          } catch (err) {
+            console.error("票券圖片處理失敗", err);
+            return showToast("無法讀取這張圖片，請換一個圖檔再試", "error");
+          }
+        }
+        if (!code && !imageData) return showToast("請至少輸入序號或選擇一張圖片", "warn");
+        const entry = { id: newId("voucher_"), title, code, imageData, linkedItemId, createdAt: new Date().toISOString() };
+        const next = [...(state.room.vouchers || []), entry];
+        const bytes = new TextEncoder().encode(JSON.stringify({ ...state.room, vouchers: next })).length;
+        if (!state.isDemoMode && bytes > 470000) return showToast("票券圖片會讓共享行程接近 Firestore 容量限制，請先刪除舊票券或改用較小的圖片", "error");
+        const ok = await safeUpdateRoom(room => ({ vouchers: [...(room.vouchers || []), entry] }), "已加入票券與憑證");
+        if (ok) render();
+      };
+      document.querySelectorAll("[data-voucher-delete]").forEach(button => {
+        button.onclick = () => openConfirmModal("刪除票券與憑證", "確定刪除此票券資料嗎？", "刪除票券", async () => {
+          await safeUpdateRoom(room => ({ vouchers: (room.vouchers || []).filter(v => v.id !== button.dataset.voucherDelete) }), "已刪除票券");
+        });
+      });
+      document.querySelectorAll("[data-voucher-copy]").forEach(button => {
+        button.onclick = () => {
+          const voucher = vouchers.find(v => v.id === button.dataset.voucherCopy);
+          if (voucher?.code) copyToClipboard(voucher.code, "已複製票券序號");
+        };
+      });
     }
 
     // =========================================================================
