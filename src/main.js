@@ -1317,6 +1317,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         bannedInfo: {},
         items: tpl === "blank" ? [] : preset.items,
         rawDocs: tpl === "blank" ? [] : preset.rawDocs,
+        shoppingList: [],
         updatedAt: nowIso,
         updatedBy: user.displayName || "旅行主控者"
       };
@@ -1831,7 +1832,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
 
     // 寫入佇列：連續快速操作時依序執行，前一筆寫回 state.room 後才送下一筆，避免自己與自己版本衝突。
     // 1) 傳入「函式」(room) => patch 時，輪到執行當下才依最新 state.room 計算（成員／日期權限一律用這種寫法，避免舊快照復活被移出的成員）。
-    // 2) 傳入物件時：排隊期間若是「別的裝置」更新了房間就拒絕寫入；若只是自己的前一筆寫入，items / rawDocs 以 id 為單位重新套用到最新資料。
+    // 2) 傳入物件時：排隊期間若是「別的裝置」更新了房間就拒絕寫入；若只是自己的前一筆寫入，items / rawDocs / shoppingList 以 id 為單位重新套用到最新資料。
     // 回傳「當次呼叫專屬」的結果物件：{ ok, offline, code }，不再使用跨呼叫共用的旗標。
     let writeQueue = Promise.resolve();
     let pendingWrites = 0;
@@ -1842,7 +1843,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       const baseVer = state.room?.updatedAt ?? null;
       const baseSnap = {};
       if (!isFn) {
-        ["items", "rawDocs"].forEach(k => { if (input && Array.isArray(input[k]) && Array.isArray(state.room?.[k])) baseSnap[k] = state.room[k]; });
+        ["items", "rawDocs", "shoppingList"].forEach(k => { if (input && Array.isArray(input[k]) && Array.isArray(state.room?.[k])) baseSnap[k] = state.room[k]; });
       }
       pendingWrites++;
       const abort = (code) => ({ ok: false, offline: false, code });
@@ -1899,7 +1900,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       }
 
       if (role === "editor") {
-        const allowed = ["items", "rawDocs", "updatedAt", "updatedBy"];
+        const allowed = ["items", "rawDocs", "shoppingList", "updatedAt", "updatedBy"];
         const filtered = {};
         allowed.forEach(k => { if (k in sanitized) filtered[k] = sanitized[k]; });
         sanitized = filtered;
@@ -1928,7 +1929,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         return { ok: true };
       }
 
-      // 行程以「整份陣列」覆寫，若本機畫面不是最新版，直接寫入會把別人的修改蓋掉。
+      // 行程與清單以「整份陣列」覆寫，若本機畫面不是最新版，直接寫入會把別人的修改蓋掉。
       // 因此用交易先讀伺服器上的版本，與本機編輯時的版本（updatedAt）不同就拒絕寫入。
       // 交易需要連上伺服器；離線時會失敗並提示，而不是默默排隊、之後再覆蓋別人的資料。
       const targetRoomId = state.roomId;
@@ -3824,7 +3825,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         exchangeRate: getRoomRate(room),
         budgetBase: room.budgetBase,
         items: room.items || [],
-        rawDocs: room.rawDocs || []
+        rawDocs: room.rawDocs || [],
+        shoppingList: room.shoppingList || []
       };
       const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -3900,11 +3902,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         try {
           const text = await file.text();
           const parsed = JSON.parse(text);
-          if (!parsed || !Array.isArray(parsed.items)) {
-            return showToast("JSON 檔案格式不正確，缺少行程項目清單", "error");
+          if (!parsed || (!Array.isArray(parsed.items) && !Array.isArray(parsed.shoppingList))) {
+            return showToast("JSON 檔案格式不正確，缺少可匯入的清單", "error");
           }
           const maxDays = Number(state.room.daysCount || 5);
-          const validItems = parsed.items
+          const validItems = (Array.isArray(parsed.items) ? parsed.items : [])
             .slice(0, 500)
             .filter(it => it && typeof it === "object")
             .map(it => {
@@ -3928,17 +3930,32 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               };
             })
             .filter(it => canEditDay(it.day));
+          const validShoppingItems = (Array.isArray(parsed.shoppingList) ? parsed.shoppingList : [])
+            .slice(0, 500)
+            .filter(item => item && typeof item === "object" && String(item.name || "").trim())
+            .map(item => ({
+              id: newId("shop_"),
+              name: String(item.name || "").trim().slice(0, 120),
+              quantity: String(item.quantity || "").trim().slice(0, 40),
+              checked: Boolean(item.checked),
+              createdBy: String(item.createdBy || "備份匯入").slice(0, 80),
+              createdAt: new Date().toISOString()
+            }));
 
-          if (validItems.length === 0) {
-            return showToast("備份檔內沒有您目前權限可匯入的日期項目", "warn");
+          if (validItems.length === 0 && validShoppingItems.length === 0) {
+            return showToast("備份檔內沒有您目前權限可匯入的行程或購物項目", "warn");
           }
+          const importCount = validItems.length + validShoppingItems.length;
           openConfirmModal(
             `匯入備份檔「${parsed.title || file.name}」`,
-            `偵測到 ${validItems.length} 筆可匯入行程。要將這些行程「附加合併」至目前行程中嗎？`,
-            `確認合併 ${validItems.length} 筆行程`,
+            `偵測到 ${validItems.length} 筆行程與 ${validShoppingItems.length} 項購物清單內容。要將資料附加合併至目前行程嗎？`,
+            `確認合併 ${importCount} 筆資料`,
             async () => {
               // id 沿用上方 newId("it_") 產生的值（UUID），不再用 4 碼亂數覆寫以免撞號
-              await safeUpdateRoom({ items: [...(state.room.items || []), ...validItems] }, `已成功合併匯入 ${validItems.length} 筆備份行程！`);
+              await safeUpdateRoom(room => ({
+                items: [...(room.items || []), ...validItems],
+                shoppingList: [...(room.shoppingList || []), ...validShoppingItems]
+              }), `已成功合併匯入 ${validItems.length} 筆行程與 ${validShoppingItems.length} 項購物內容！`);
             }
           );
         } catch (err) {
@@ -5351,6 +5368,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const ownerMode = isOwner();
       const canSeeOwnerConsole = canAccessOwnerConsole();
       const memberCount = Object.keys(r.members || {}).length;
+      const shoppingOpenCount = (Array.isArray(r.shoppingList) ? r.shoppingList : []).filter(item => !item.checked).length;
 
       // 若成員原本停留在校對後台，被即時降為一般成員（或單機切換視角為 viewer）時自動退回儀表板
       if (state.activeTab === "owner" && !canSeeOwnerConsole) {
@@ -5371,6 +5389,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <h1 class="font-serif font-bold text-base sm:text-lg text-sumi truncate mt-0.5">${escapeHtml(r.title)}</h1>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btn-pm-shopping" class="px-2.5 py-2 rounded-xl border border-indigo/25 bg-indigo/5 text-xs font-medium text-indigo" title="開啟共享購物清單">🛍️ <span class="hidden sm:inline">清單</span></button>
                 <button id="btn-pm-download" class="px-2.5 py-2 rounded-xl border border-sand bg-ivory hover:bg-paper text-xs font-medium text-matcha" title="下載離線單檔">📥 離線檔</button>
                 <button id="btn-exit-pure-mobile" class="px-2.5 py-2 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium text-stone">完整版</button>
               </div>
@@ -5383,6 +5402,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         `;
 
         document.getElementById("btn-pm-download").onclick = () => downloadOfflineMobileCompanionHtml(r);
+        document.getElementById("btn-pm-shopping").onclick = () => {
+          state.isPureMobileMode = false;
+          state.activeTab = "shopping";
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.delete("mode");
+          window.history.replaceState({}, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+          render();
+        };
         document.getElementById("btn-exit-pure-mobile").onclick = () => {
           state.isPureMobileMode = false;
           // 桌機雙欄版右側已固定顯示換算器，避免左欄也停在「匯率換算」分頁造成重複
@@ -5500,6 +5527,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="flex gap-1">
               ${renderTabBtn("dashboard", "📊 行程儀表板")}
               ${renderTabBtn("mobile", "📱 手機旅伴模式")}
+              ${renderTabBtn("shopping", `🛍️ 購物清單${shoppingOpenCount ? ` (${shoppingOpenCount})` : ""}`)}
               ${renderTabBtn("members", ownerMode ? `👥 成員與權限 (${memberCount})` : `👥 成員 (${memberCount})`)}
               ${canSeeOwnerConsole ? renderTabBtn("owner", `🛡️ 主控校對後台${unverifiedCount > 0 ? ` (${unverifiedCount})` : ""}`) : ""}
             </div>
@@ -5546,9 +5574,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
         <!-- Mobile Fixed Bottom Navigation Bar (< 768px) -->
         <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-ivory/95 backdrop-blur-xs border-t border-sand pb-safe shadow-float" aria-label="主要功能導覽">
-          <div class="grid ${canSeeOwnerConsole ? "grid-cols-4" : "grid-cols-3"} h-16">
+          <div class="grid ${canSeeOwnerConsole ? "grid-cols-5" : "grid-cols-4"} h-16">
             ${renderMobileBottomNavBtn("dashboard", "📊", "行程", 0)}
             ${renderMobileBottomNavBtn("mobile", "📱", "旅伴", 0)}
+            ${renderMobileBottomNavBtn("shopping", "🛍️", "購物", shoppingOpenCount)}
             ${renderMobileBottomNavBtn("members", "👥", ownerMode ? "成員權限" : "成員", memberCount)}
             ${canSeeOwnerConsole ? renderMobileBottomNavBtn("owner", "🛡️", "後台", unverifiedCount) : ""}
           </div>
@@ -5667,6 +5696,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       renderTabSafely(container, () => {
         if (state.activeTab === "dashboard") renderDashboardTab(container);
         else if (state.activeTab === "mobile") renderMobileCompanionTab(container, false);
+        else if (state.activeTab === "shopping") renderShoppingTab(container);
         else if (state.activeTab === "members") renderMembersTab(container);
         else if (state.activeTab === "owner" && canSeeOwnerConsole) renderOwnerConsoleTab(container);
         else {
@@ -5742,21 +5772,76 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (code >= 95) return "⛈️";
       return "🌡️";
     }
+    function tripWeatherPlaceCandidates(place) {
+      const raw = String(place || "").trim();
+      const terminalClean = raw
+        .replace(/第\s*[0-9一二三四五六七八九十]+\s*航廈/g, " ")
+        .replace(/(?:Terminal|航廈|航站樓)\s*[0-9A-Z一二三四五六七八九十]*/gi, " ")
+        .replace(/\bT[0-9]\b/gi, " ")
+        .replace(/\s+/g, " ").trim();
+      const routeParts = terminalClean.split(/\s*(?:→|->|至|／|\/|、|；|;|,|，)\s*/).filter(Boolean).reverse();
+      const parenthetical = routeParts.flatMap(part => [...part.matchAll(/[（(]([^）)]+)[）)]/g)].map(match => match[1].trim()));
+      const baseWithoutParenthetical = terminalClean.replace(/[（(][^）)]*[）)]/g, " ").replace(/\s+/g, " ").trim();
+      const aliases = [
+        [/(?:台北|臺北)/, "Taipei City, Taiwan"],
+        [/(?:桃園|臺灣桃園)/, "Taoyuan City, Taiwan"],
+        [/(?:新北)/, "New Taipei City, Taiwan"],
+        [/(?:台中|臺中)/, "Taichung City, Taiwan"],
+        [/(?:台南|臺南)/, "Tainan City, Taiwan"],
+        [/(?:高雄)/, "Kaohsiung City, Taiwan"],
+        [/(?:香港)/, "Hong Kong"],
+        [/(?:東京)/, "Tokyo, Japan"],
+        [/(?:首爾)/, "Seoul, South Korea"],
+        [/(?:曼谷)/, "Bangkok, Thailand"]
+      ];
+      const candidates = [
+        raw,
+        ...routeParts.flatMap(part => [
+          ...[...part.matchAll(/[（(]([^）)]+)[）)]/g)].map(match => match[1].trim()),
+          part.replace(/[（(][^）)]*[）)]/g, " ").replace(/\s+/g, " ").trim(),
+          part
+        ]),
+        ...parenthetical,
+        baseWithoutParenthetical
+      ];
+      for (const candidate of [...candidates]) {
+        const alias = aliases.find(([pattern]) => pattern.test(candidate));
+        if (alias) candidates.push(alias[1]);
+      }
+      return [...new Set(candidates.map(candidate => String(candidate).trim()).filter(Boolean))];
+    }
     async function loadTripWeatherForItems(room, items) {
       const roomId = state.roomId;
       const dateEls = [...document.querySelectorAll("[data-weather-item]")];
       const itemsById = new Map((items || []).map(item => [String(item.id), item]));
       dateEls.forEach(el => { el.textContent = "載入天氣…"; });
       const getGeo = async place => {
-        const key = place.trim().toLocaleLowerCase();
-        if (tripWeatherGeocodeCache.has(key)) return tripWeatherGeocodeCache.get(key);
-        const url = new URL("https://geocoding-api.open-meteo.com/v1/search");
-        url.search = new URLSearchParams({ name: place, count: "1", language: "zh", format: "json" });
-        const response = await fetch(url);
-        if (!response.ok) throw new Error("地點查詢失敗");
-        const result = (await response.json()).results?.[0] || null;
-        tripWeatherGeocodeCache.set(key, result);
-        return result;
+        let lastError = null;
+        for (const candidate of tripWeatherPlaceCandidates(place)) {
+          for (const language of ["zh", "en"]) {
+            const key = `${language}:${candidate.toLocaleLowerCase()}`;
+            if (tripWeatherGeocodeCache.has(key)) {
+              const cached = tripWeatherGeocodeCache.get(key);
+              if (cached) return cached;
+              continue;
+            }
+            const url = new URL("https://geocoding-api.open-meteo.com/v1/search");
+            url.search = new URLSearchParams({ name: candidate, count: "1", language, format: "json" });
+            try {
+              const response = await fetch(url);
+              if (!response.ok) throw new Error(`地點查詢服務回應 ${response.status}`);
+              const result = (await response.json()).results?.[0] || null;
+              tripWeatherGeocodeCache.set(key, result);
+              if (result) return result;
+            } catch (error) {
+              lastError = error;
+              // HTTP/網路問題不因候選名稱不同而改善，交給外層顯示可理解的錯誤提示。
+              throw error;
+            }
+          }
+        }
+        if (lastError) throw lastError;
+        return null;
       };
       const getForecast = async geo => {
         const key = `${Number(geo.latitude).toFixed(3)},${Number(geo.longitude).toFixed(3)}`;
@@ -5813,8 +5898,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             el.setAttribute("aria-label", `${item.location} ${date} 天氣：${tempText}，降雨機率 ${rainText}；點擊查看天氣`);
           } catch (error) {
             if (state.roomId !== roomId || !el.isConnected) continue;
-            el.textContent = "天氣無法載入";
-            el.title = error.message || "天氣暫時無法載入";
+            el.textContent = error.message === "找不到此地點" ? "無法定位" : "天氣暫不可用";
+            el.title = `${error.message || "天氣暫時無法載入"}；點擊仍可查看 Google 天氣搜尋結果`;
           }
         }
       });
@@ -6654,6 +6739,125 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           };
         });
       }
+    }
+
+    // =========================================================================
+    // TAB: SHARED SHOPPING LIST
+    // =========================================================================
+    function renderShoppingTab(container) {
+      const r = state.room;
+      const canEdit = canEditItems();
+      const list = Array.isArray(r.shoppingList) ? r.shoppingList : [];
+      const pending = list.filter(item => !item.checked);
+      const completed = list.filter(item => item.checked);
+      const ordered = [...pending, ...completed];
+      const donePct = list.length ? Math.round((completed.length / list.length) * 100) : 0;
+
+      container.innerHTML = `
+        <div class="max-w-4xl mx-auto space-y-4 sm:space-y-5">
+          <section class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div>
+                <h2 class="font-serif text-xl sm:text-2xl font-bold text-sumi">🛍️ 旅行購物清單</h2>
+                <p class="mt-1 text-sm text-stone">與旅伴共用一份清單，買到就勾選，大家都能即時看到進度。</p>
+              </div>
+              <div class="shrink-0 rounded-xl bg-matcha/10 border border-matcha/25 px-3.5 py-2 text-xs text-matcha">
+                已完成 <strong class="font-mono">${completed.length}</strong> / <strong class="font-mono">${list.length}</strong> 項
+              </div>
+            </div>
+            <div class="mt-4 h-2 rounded-full bg-paper overflow-hidden" role="progressbar" aria-label="購物清單完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${donePct}">
+              <div class="h-full bg-matcha transition-all" style="width:${donePct}%"></div>
+            </div>
+          </section>
+
+          ${canEdit ? `
+            <form id="shopping-add-form" class="bg-ivory border border-sand rounded-2xl p-3.5 sm:p-4 shadow-editorial grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_8rem_auto] gap-2.5 sm:items-end">
+              <div class="min-w-0">
+                <label for="shopping-item-name" class="block text-xs font-medium text-stone mb-1">要買什麼？</label>
+                <input id="shopping-item-name" name="name" required maxlength="120" placeholder="例如：抹茶餅乾、轉接頭" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
+              </div>
+              <div>
+                <label for="shopping-item-quantity" class="block text-xs font-medium text-stone mb-1">數量</label>
+                <input id="shopping-item-quantity" name="quantity" maxlength="40" value="1" placeholder="例如：2 盒" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm focus:outline-none focus:border-indigo" />
+              </div>
+              <button type="submit" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90 transition whitespace-nowrap">＋ 加入清單</button>
+            </form>
+          ` : `
+            <div class="rounded-xl border border-indigo/20 bg-indigo/5 px-4 py-3 text-xs text-indigo">目前為檢視權限，可以查看清單與採買進度。</div>
+          `}
+
+          <section class="bg-ivory border border-sand rounded-2xl shadow-editorial overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-sand">
+              <div class="text-sm font-bold text-sumi">待購買 <span class="ml-1 rounded-full bg-amber/15 px-2 py-0.5 text-xs font-mono text-amber-ink">${pending.length}</span></div>
+              ${canEdit && completed.length ? `<button type="button" id="shopping-clear-completed" class="text-xs text-stone underline underline-offset-2 hover:text-akane-ink">清除已購買項目（${completed.length}）</button>` : ""}
+            </div>
+            ${ordered.length ? `
+              <ul class="divide-y divide-sand/70">
+                ${ordered.map(item => `
+                  <li class="flex items-center gap-3 px-4 sm:px-5 py-3 ${item.checked ? "bg-washi/50" : ""}">
+                    <input type="checkbox" data-shopping-toggle="${escapeHtml(item.id)}" ${item.checked ? "checked" : ""} ${canEdit ? "" : "disabled"} aria-label="${item.checked ? "取消已購買" : "標記已購買"}：${escapeHtml(item.name || "")}" class="h-5 w-5 shrink-0 accent-[#3C6054] disabled:opacity-70" />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span class="text-sm font-medium ${item.checked ? "text-stone line-through" : "text-sumi"}">${escapeHtml(item.name || "未命名項目")}</span>
+                        ${item.quantity ? `<span class="text-xs font-mono text-stone">× ${escapeHtml(item.quantity)}</span>` : ""}
+                      </div>
+                      ${item.createdBy ? `<div class="mt-0.5 text-[11px] text-stone">由 ${escapeHtml(item.createdBy)} 加入</div>` : ""}
+                    </div>
+                    ${canEdit ? `<button type="button" data-shopping-delete="${escapeHtml(item.id)}" class="shrink-0 rounded-lg px-2.5 py-2 text-xs text-stone hover:bg-akane/10 hover:text-akane-ink transition" aria-label="刪除 ${escapeHtml(item.name || "項目")}" title="刪除項目">刪除</button>` : ""}
+                  </li>
+                `).join("")}
+              </ul>
+            ` : `
+              <div class="px-5 py-12 text-center">
+                <div class="text-3xl" aria-hidden="true">🧺</div>
+                <p class="mt-2 font-medium text-sumi">清單還是空的</p>
+                <p class="mt-1 text-xs text-stone">先把想買的伴手禮或旅行用品加進來吧。</p>
+              </div>
+            `}
+          </section>
+        </div>
+      `;
+
+      const addForm = document.getElementById("shopping-add-form");
+      if (addForm) addForm.onsubmit = async event => {
+        event.preventDefault();
+        const data = new FormData(addForm);
+        const name = String(data.get("name") || "").trim().slice(0, 120);
+        if (!name) return;
+        const item = {
+          id: newId("shop_"),
+          name,
+          quantity: String(data.get("quantity") || "").trim().slice(0, 40),
+          checked: false,
+          createdBy: state.user?.displayName || "旅伴",
+          createdAt: new Date().toISOString()
+        };
+        await safeUpdateRoom(room => ({ shoppingList: [...(room.shoppingList || []), item] }), `已將「${name}」加入購物清單`);
+      };
+
+      document.querySelectorAll("[data-shopping-toggle]").forEach(input => {
+        input.onchange = async () => {
+          const id = input.dataset.shoppingToggle;
+          await safeUpdateRoom(room => ({
+            shoppingList: (room.shoppingList || []).map(item => item.id === id ? { ...item, checked: input.checked } : item)
+          }), input.checked ? "已標記為買到" : "已取消購買標記");
+        };
+      });
+
+      document.querySelectorAll("[data-shopping-delete]").forEach(button => {
+        button.onclick = async () => {
+          const id = button.dataset.shoppingDelete;
+          await safeUpdateRoom(room => ({ shoppingList: (room.shoppingList || []).filter(item => item.id !== id) }), "已刪除購物項目");
+        };
+      });
+
+      const clearBtn = document.getElementById("shopping-clear-completed");
+      if (clearBtn) clearBtn.onclick = () => openConfirmModal(
+        "清除已購買項目",
+        `確定從共享清單刪除 ${completed.length} 個已購買項目嗎？`,
+        "清除已購買項目",
+        async () => safeUpdateRoom(room => ({ shoppingList: (room.shoppingList || []).filter(item => !item.checked) }), "已清除已購買項目")
+      );
     }
 
     // =========================================================================
