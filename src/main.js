@@ -1046,7 +1046,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       const tasks = [];
       if (conflicts.length || implied.length) {
         const first = conflicts[0] || implied[0];
-        tasks.push({ icon: "⏰", title: "調整行程時間", detail: `${conflicts.length + implied.length} 組時間重疊或可能重疊 · Day ${first.day}`, action: `conflict:${first.day}`, tone: "border-akane/25 bg-akane/5" });
+        tasks.push({ icon: "🕒", title: "調整行程時間", detail: `${conflicts.length + implied.length} 組時間重疊或可能重疊 · Day ${first.day}`, action: `conflict:${first.day}`, tone: "border-akane/25 bg-akane/5" });
       }
       if (tight.length) {
         const first = tight[0];
@@ -3152,7 +3152,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
 
           <div>
             <label class="block text-xs font-medium text-stone mb-1">地點或地址（可略過）</label>
-            <input name="location" value="${escapeHtml(data.location || "")}" placeholder="輸入景點名稱或地址" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
+            <input name="location" value="${escapeHtml(data.location || "")}" placeholder="景點名稱、地址或含座標的 Google 地圖連結" class="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
           </div>
 
           <details class="rounded-xl border border-sand bg-washi/60 p-3.5 space-y-3" ${isEdit ? "open" : ""}>
@@ -5819,18 +5819,40 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Number(dayNum) - 1);
       return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     }
-    function tripWeatherIcon(code) {
-      if (code === 0) return "☀️";
-      if (code === 1) return "🌤️";
-      if (code === 2) return "⛅";
-      if (code === 3) return "☁️";
-      if (code === 45 || code === 48) return "🌫️";
-      if (code >= 51 && code <= 67) return "🌧️";
-      if (code >= 71 && code <= 77) return "❄️";
-      if (code >= 80 && code <= 82) return "🌦️";
-      if (code === 85 || code === 86) return "🌨️";
-      if (code >= 95) return "⛈️";
-      return "🌡️";
+    function tripWeatherCondition(code) {
+      if (code === 0) return "晴";
+      if (code === 1) return "大致晴朗";
+      if (code === 2) return "多雲";
+      if (code === 3) return "陰";
+      if (code === 45 || code === 48) return "有霧";
+      if (code >= 51 && code <= 67) return "降雨";
+      if (code >= 71 && code <= 77) return "降雪";
+      if (code >= 80 && code <= 82) return "陣雨";
+      if (code === 85 || code === 86) return "陣雪";
+      if (code >= 95) return "雷雨";
+      return "天氣";
+    }
+    function tripWeatherCoordinatesFromPlace(place) {
+      const raw = String(place || "").trim();
+      if (!raw) return null;
+      let text = raw;
+      try { text = decodeURIComponent(raw.replace(/\+/g, "%20")); } catch (_) {}
+      const patterns = [
+        /@(-?\d{1,3}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/,
+        /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+        /(?:[?&](?:q|query|destination)=|^)(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)(?:&|$)/i,
+        /^(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/
+      ];
+      for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (!match) continue;
+        const latitude = Number(match[1]);
+        const longitude = Number(match[2]);
+        if (Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180) {
+          return { latitude, longitude, name: "Google 地圖座標" };
+        }
+      }
+      return null;
     }
     function tripWeatherPlaceCandidates(place) {
       const raw = String(place || "").trim();
@@ -5850,6 +5872,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         [/(?:台南|臺南)/, "Tainan City, Taiwan"],
         [/(?:高雄)/, "Kaohsiung City, Taiwan"],
         [/(?:香港)/, "Hong Kong"],
+        [/(?:美麗海|美ら海|海洋博公園|沖繩美麗海水族館|沖縄美ら海水族館)/i, "Motobu, Okinawa, Japan"],
+        [/(?:萬座毛|万座毛|恩納村|Onna)/i, "Onna, Okinawa, Japan"],
+        [/(?:古宇利|今歸仁|今帰仁|Nakijin)/i, "Nakijin, Okinawa, Japan"],
+        [/(?:北谷|美國村|美國海軍村|Chatan)/i, "Chatan, Okinawa, Japan"],
+        [/(?:知念岬|新原沙灘|新原ビーチ|南城市|Nanjo)/i, "Nanjo, Okinawa, Japan"],
+        [/(?:瀨長島|瀬長島|豐見城|豊見城|Tomigusuku)/i, "Tomigusuku, Okinawa, Japan"],
+        [/(?:糸滿|糸満|Itoman)/i, "Itoman, Okinawa, Japan"],
+        [/(?:那霸|那覇|縣廳前|県庁前|久茂地|Naha)/i, "Naha, Okinawa, Japan"],
+        [/(?:沖繩|沖縄|Okinawa)/i, "Naha, Okinawa, Japan"],
         [/(?:東京)/, "Tokyo, Japan"],
         [/(?:首爾)/, "Seoul, South Korea"],
         [/(?:曼谷)/, "Bangkok, Thailand"],
@@ -5899,6 +5930,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const itemsById = new Map((items || []).map(item => [String(item.id), item]));
       dateEls.forEach(el => { el.textContent = "載入天氣…"; });
       const getGeo = async place => {
+        const mapPosition = tripWeatherCoordinatesFromPlace(place);
+        if (mapPosition) return mapPosition;
         let lastError = null;
         for (const candidate of tripWeatherPlaceCandidates(place)) {
           for (const language of ["zh", "en"]) {
@@ -5981,9 +6014,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             const rain = daily.precipitation_probability_max?.[i];
             const tempText = Number.isFinite(Number(low)) && Number.isFinite(Number(high)) ? `${Math.round(low)}–${Math.round(high)}°C` : "—°C";
             const rainText = Number.isFinite(Number(rain)) ? `${Math.round(rain)}%` : "—%";
-            el.textContent = `${tripWeatherIcon(Number(daily.weather_code?.[i]))} ${tempText} · ${rainText}`;
+            const condition = tripWeatherCondition(Number(daily.weather_code?.[i]));
+            el.textContent = `${condition} · ${tempText} · ${rainText}`;
             el.title = `${item.location} · ${date} · ${tempText} · 降雨機率 ${rainText}；點擊查看天氣`;
-            el.setAttribute("aria-label", `${item.location} ${date} 天氣：${tempText}，降雨機率 ${rainText}；點擊查看天氣`);
+            el.setAttribute("aria-label", `${item.location} ${date} 天氣：${condition}，${tempText}，降雨機率 ${rainText}；點擊查看天氣`);
           } catch (error) {
             if (state.roomId !== roomId || !el.isConnected) continue;
             el.textContent = error.message === "找不到此地點" ? "請補城市" : "天氣暫不可用";
@@ -6221,7 +6255,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
                           <h4 class="font-serif text-base font-bold text-sumi leading-snug break-words">${escapeHtml(it.title)}</h4>
 
-                          ${it.location ? `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone break-words"><span class="flex items-center gap-1"><span>📍</span><span>${escapeHtml(it.location)}</span></span><a data-weather-item="${escapeHtml(it.id)}" data-weather-location="${escapeHtml(it.location)}" href="https://www.google.com/search?q=${encodeURIComponent(`${it.location} 天氣`)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-medium text-sky-800 hover:bg-sky-100 transition" title="點擊查看 ${escapeHtml(it.location)} 的天氣" aria-label="查看 ${escapeHtml(it.location)} 天氣">🌤️ 查詢中</a></div>` : ""}
+                          ${it.location ? `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone break-words"><span class="flex items-center gap-1"><span>📍</span><span>${escapeHtml(it.location)}</span></span><a data-weather-item="${escapeHtml(it.id)}" data-weather-location="${escapeHtml(it.location)}" href="https://www.google.com/search?q=${encodeURIComponent(`${it.location} ${it.title || ""} 天氣`)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-medium text-sky-800 hover:bg-sky-100 transition" title="點擊查看 ${escapeHtml(it.location)} 的天氣" aria-label="查看 ${escapeHtml(it.location)} 天氣">查詢中</a></div>` : ""}
                           ${it.notes ? `<div class="text-xs text-stone/90 bg-washi/80 px-3 py-1.5 rounded-lg border border-sand/60 leading-relaxed break-words">${escapeHtml(it.notes)}</div>` : ""}
                         </div>
 
