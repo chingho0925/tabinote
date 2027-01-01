@@ -647,6 +647,8 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       // 純淨手機旅伴模式：當網址含 ?mode=mobile 或以手機 PWA 獨立 App 開啟時自動啟用
       isCompanionPage: /(?:^|\/)companion\.html$/i.test(window.location.pathname),
       isPublicGuest: false,
+      pendingCompanionToken: new URLSearchParams(window.location.search).get("share")?.trim() || "",
+      publishedCompanionVersion: "",
       isPureMobileMode:
         /(?:^|\/)companion\.html$/i.test(window.location.pathname) ||
         new URLSearchParams(window.location.search).get("mode")?.toLowerCase() === "mobile" ||
@@ -1840,6 +1842,15 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
 
           if (state.enterRoomTimer) { clearTimeout(state.enterRoomTimer); state.enterRoomTimer = null; }
           state.room = data;
+          if (!fromCache && isOwner() && data.companionShareToken) {
+            const publishVersion = `${roomId}|${data.updatedAt || "initial"}`;
+            if (state.publishedCompanionVersion !== publishVersion) {
+              state.publishedCompanionVersion = publishVersion;
+              publishPublicCompanion(roomId, data).then(ok => {
+                if (!ok && state.roomId === roomId) showToast("手機旅伴公開摘要同步失敗，請重新開啟分享設定", "warn");
+              });
+            }
+          }
           if (!fromCache) {
             pruneLocalChecked(data);
             if (!myEmailSynced) {
@@ -1892,6 +1903,89 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           leaveWorkspace();
         }
       );
+    }
+
+    function buildPublicCompanionSnapshot(roomId, room) {
+      const publicItemFields = ["id", "day", "startTime", "endTime", "title", "location", "category", "status", "description", "price", "currency"];
+      return {
+        roomId,
+        title: String(room.title || "旅行行程").slice(0, 120),
+        subtitle: String(room.subtitle || "").slice(0, 200),
+        startDate: String(room.startDate || ""),
+        daysCount: Math.max(1, Math.min(60, Number(room.daysCount || 5))),
+        currency: getRoomCurrency(room),
+        baseCurrency: getRoomBaseCurrency(room),
+        exchangeRate: Number(getRoomRate(room) || 0),
+        items: (Array.isArray(room.items) ? room.items : []).map(item => Object.fromEntries(publicItemFields.filter(key => item[key] !== undefined).map(key => [key, item[key]]))),
+        updatedAt: String(room.updatedAt || new Date().toISOString())
+      };
+    }
+
+    async function publishPublicCompanion(roomId, room) {
+      const token = String(room?.companionShareToken || "");
+      if (state.isDemoMode || !token || !roomId) return false;
+      try {
+        await setDoc(doc(db, "publicCompanions", token), buildPublicCompanionSnapshot(roomId, room));
+        return true;
+      } catch (err) {
+        console.warn("公開旅伴頁同步失敗：", err);
+        return false;
+      }
+    }
+
+    function enterPublicCompanion(token) {
+      const shareToken = String(token || "").trim();
+      if (!/^[a-f0-9]{48}$/i.test(shareToken)) {
+        state.view = "companion-link-required";
+        render();
+        return;
+      }
+      if (state.unsubRoom) { state.unsubRoom(); state.unsubRoom = null; }
+      if (state.enterRoomTimer) clearTimeout(state.enterRoomTimer);
+      state.roomId = null;
+      state.room = null;
+      state.isPublicGuest = true;
+      state.activeTab = "mobile";
+      state.mobileDay = 1;
+      state.mobileSubView = "itinerary";
+      state.view = "loading";
+      render();
+      state.enterRoomTimer = setTimeout(() => {
+        state.enterRoomTimer = null;
+        if (!state.room && state.isPublicGuest) { state.view = "companion-link-required"; render(); }
+      }, 8000);
+      state.unsubRoom = onSnapshot(doc(db, "publicCompanions", shareToken), snap => {
+        if (!snap.exists()) {
+          state.room = null;
+          state.roomId = null;
+          state.view = "companion-link-required";
+          if (state.enterRoomTimer) { clearTimeout(state.enterRoomTimer); state.enterRoomTimer = null; }
+          render();
+          return;
+        }
+        const data = snap.data();
+        state.room = { ...data, vouchers: [], shoppingList: [], members: {} };
+        state.roomId = data.roomId;
+        state.syncStatus = snap.metadata.fromCache ? "cache" : "live";
+        state.view = "workspace";
+        const days = Math.max(1, Number(data.daysCount || 1));
+        if (state.mobileDay > days) state.mobileDay = days;
+        if (!state.convCurrency) {
+          state.convCurrency = getRoomCurrency(data);
+          state.convRate = getRoomRate(data);
+          state.convForeign = CURRENCIES[state.convCurrency]?.quick?.[1] || 1000;
+        }
+        if (state.enterRoomTimer) { clearTimeout(state.enterRoomTimer); state.enterRoomTimer = null; }
+        updateMobilePwaManifest(data.roomId, data.title || "旅行手帳", shareToken);
+        render();
+      }, err => {
+        console.error("Public companion error:", err);
+        state.room = null;
+        state.roomId = null;
+        state.view = "companion-link-required";
+        if (state.enterRoomTimer) { clearTimeout(state.enterRoomTimer); state.enterRoomTimer = null; }
+        render();
+      });
     }
 
     function saveDemoRooms() {
@@ -2051,6 +2145,10 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           if (!state.ownVersions) state.ownVersions = new Set();
           state.ownVersions.add(sanitized.updatedAt);
           if (state.ownVersions.size > 50) state.ownVersions.delete(state.ownVersions.values().next().value);
+        }
+        if (committed && state.room?.companionShareToken) {
+          const published = await publishPublicCompanion(targetRoomId, state.room);
+          if (!published) showToast("行程已儲存，但手機旅伴公開摘要同步失敗", "warn");
         }
         if (successMsg) showToast(successMsg, "success");
         return { ok: true };
@@ -2212,9 +2310,9 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       if (state.isCompanionPage) {
         state.user = user || null;
         state.isPublicGuest = true;
-        const code = state.pendingInviteCode;
-        state.pendingInviteCode = "";
-        if (code) enterRoom(code);
+        const token = state.pendingCompanionToken;
+        state.pendingCompanionToken = "";
+        if (token) enterPublicCompanion(token);
         else { state.view = "companion-link-required"; render(); }
         return;
       }
@@ -3965,7 +4063,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     // 系統分享選單（手機）；不支援時退回複製
     async function shareRoomInvite(kind = "collab") {
       const url = kind === "mobile"
-        ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?room=${encodeURIComponent(state.roomId || "")}`
+        ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?share=${encodeURIComponent(state.room?.companionShareToken || "")}`
         : `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}`;
       const title = state.room?.title || "旅行手帳";
       const text = kind === "mobile"
@@ -4339,14 +4437,16 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     let currentManifestBlobUrl = null;
 
     let lastManifestKey = "";
-    function updateMobilePwaManifest(roomId, roomTitle = "旅行手帳") {
+    function updateMobilePwaManifest(roomId, roomTitle = "旅行手帳", shareToken = state.room?.companionShareToken || "") {
       try {
         if (!roomId) return;
         // 房號與標題沒變就不重複銷毀、重建 Blob URL
         const manifestKey = `${roomId}|${roomTitle}`;
         if (manifestKey === lastManifestKey && currentManifestBlobUrl) return;
         lastManifestKey = manifestKey;
-        const startUrl = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?room=${encodeURIComponent(roomId)}`;
+        const startUrl = shareToken
+          ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?share=${encodeURIComponent(shareToken)}`
+          : `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&mode=mobile`;
         const baseDir = new URL("./", window.location.href).href;
 
         const manifest = {
@@ -4946,8 +5046,19 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       showToast("📲 已下載離線版「純淨手機旅伴」HTML（免網路也能看行程與打卡）", "success");
     }
 
-    function openPureMobileShareModal() {
-      const pureUrl = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?room=${encodeURIComponent(state.roomId || "")}`;
+    async function openPureMobileShareModal() {
+      if (state.isDemoMode) return showToast("單機預覽沒有雲端分享連結", "warn");
+      if (!isOwner()) return showToast("請由主控者建立手機旅伴分享連結", "warn");
+      let token = state.room?.companionShareToken;
+      if (!token) {
+        const bytes = new Uint8Array(24);
+        crypto.getRandomValues(bytes);
+        token = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+        const saved = await safeUpdateRoom({ companionShareToken: token }, "已建立手機旅伴分享連結");
+        if (!saved) return;
+      }
+      if (!(await publishPublicCompanion(state.roomId, state.room))) return showToast("分享摘要無法同步，請確認網路後重試", "error");
+      const pureUrl = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?share=${encodeURIComponent(token)}`;
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
@@ -6607,13 +6718,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const renderPrimaryCompanionColumn = () => `
         <div class="space-y-4">
           <!-- Sub-view Switcher: 3 tabs on mobile/tablet, 2 tabs on desktop (since converter is pinned right) -->
-          <div class="grid ${isDesktopSplit ? "grid-cols-2" : "grid-cols-3"} gap-1.5 p-1.5 rounded-2xl bg-paper border border-sand">
+          <div class="grid ${isDesktopSplit || state.isPublicGuest ? "grid-cols-2" : "grid-cols-3"} gap-1.5 p-1.5 rounded-2xl bg-paper border border-sand">
             <button data-msub="itinerary" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
               🗓️ 隨身行程${isDesktopSplit ? "與「済」打卡" : "<br/>與「済」打卡"}
             </button>
-            <button data-tab="vouchers" class="py-2.5 px-2 rounded-xl text-xs font-medium transition text-stone">
-              🎫 票券與憑證
-            </button>
+            ${state.isPublicGuest ? "" : `<button data-tab="vouchers" class="py-2.5 px-2 rounded-xl text-xs font-medium transition text-stone">🎫 票券與憑證</button>`}
             ${!isDesktopSplit ? `
               <button data-msub="converter" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "converter" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
                 💱 即時多國<br/>匯率換算
