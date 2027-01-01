@@ -82,6 +82,83 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
     };
     const CURRENCY_LIST = Object.values(CURRENCIES);
 
+    function getRoomCategoryMeta(room = state.room) {
+      const result = { ...CATEGORY_META };
+      const saved = room?.categories;
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        Object.entries(saved).forEach(([id, value]) => {
+          if (!/^[a-z0-9_-]{1,40}$/.test(id) || !value || typeof value.label !== "string") return;
+          const base = CATEGORY_META[id] || CATEGORY_META.spot;
+          result[id] = { ...base, label: value.label.trim() || base.label, icon: value.icon || base.icon };
+        });
+      }
+      return result;
+    }
+
+    function normalizeRoomCategory(category, room = state.room) {
+      return normalizeCategory(category, getRoomCategoryMeta(room));
+    }
+
+    function openCategoryManagerModal() {
+      if (!isOwner()) return showToast("只有主控者可以管理共用分類", "warn");
+      const categories = getRoomCategoryMeta();
+      const renderManager = () => {
+        const entries = Object.entries(categories);
+        openModal(`
+          <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
+            <div><h3 class="font-serif text-lg font-bold">管理行程分類</h3><p class="text-xs text-stone mt-1">修改名稱或新增分類，會同步給這趟行程的旅伴。</p></div>
+            <button aria-label="關閉" id="cat-close" class="p-2 rounded-lg hover:bg-paper text-stone">✕</button>
+          </div>
+          <div class="p-5 sm:p-6 space-y-3 overflow-y-auto">
+            <div class="space-y-2">${entries.map(([id, meta]) => `
+              <div class="flex items-center gap-2" data-category-row="${escapeHtml(id)}">
+                <span class="w-8 text-center">${meta.icon}</span>
+                <input aria-label="分類名稱" data-category-label="${escapeHtml(id)}" value="${escapeHtml(meta.label)}" maxlength="24" class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-sand bg-washi/60 text-sm" />
+                ${CATEGORY_META[id] ? `<span class="text-[11px] text-stone">預設</span>` : `<button type="button" data-category-remove="${escapeHtml(id)}" class="px-2.5 py-2 rounded-lg text-akane-ink hover:bg-akane/10 text-xs">移除</button>`}
+              </div>`).join("")}</div>
+            <div class="flex gap-2 pt-2 border-t border-sand">
+              <input id="cat-new-name" maxlength="24" placeholder="新增分類名稱" class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-sand bg-washi/60 text-sm" />
+              <button type="button" id="cat-add" class="px-3 py-2 rounded-lg border border-sand text-sm font-medium hover:bg-paper">新增</button>
+            </div>
+            <div class="pt-2 flex justify-end"><button type="button" id="cat-save" class="px-4 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium">儲存分類</button></div>
+          </div>
+        `);
+        document.getElementById("cat-close").onclick = closeModal;
+        document.querySelectorAll("[data-category-remove]").forEach(button => button.onclick = () => {
+          const id = button.dataset.categoryRemove;
+          if ((state.room?.items || []).some(item => normalizeRoomCategory(item.category) === id)) {
+            return showToast("此分類仍有行程使用，請先調整那些行程的分類", "warn");
+          }
+          document.querySelectorAll("[data-category-label]").forEach(input => { if (categories[input.dataset.categoryLabel]) categories[input.dataset.categoryLabel].label = input.value.trim() || categories[input.dataset.categoryLabel].label; });
+          delete categories[id];
+          renderManager();
+        });
+        document.getElementById("cat-add").onclick = () => {
+          const input = document.getElementById("cat-new-name");
+          const label = input.value.trim();
+          if (!label) return input.focus();
+          document.querySelectorAll("[data-category-label]").forEach(field => { if (categories[field.dataset.categoryLabel]) categories[field.dataset.categoryLabel].label = field.value.trim() || categories[field.dataset.categoryLabel].label; });
+          if (Object.values(categories).some(meta => meta.label.trim() === label)) return showToast("這個分類名稱已存在", "warn");
+          const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "custom";
+          let id = `custom-${slug}`;
+          while (categories[id]) id = `custom-${slug}-${Math.random().toString(36).slice(2, 6)}`;
+          categories[id] = { ...CATEGORY_META.spot, label };
+          renderManager();
+        };
+        document.getElementById("cat-save").onclick = async () => {
+          const updated = { ...categories };
+          document.querySelectorAll("[data-category-label]").forEach(input => {
+            const id = input.dataset.categoryLabel;
+            if (updated[id]) updated[id] = { ...updated[id], label: input.value.trim() || updated[id].label };
+          });
+          const saved = Object.fromEntries(Object.entries(updated).map(([id, meta]) => [id, { label: meta.label, icon: meta.icon }]));
+          const ok = await safeUpdateRoom({ categories: saved }, "分類已更新並同步給旅伴");
+          if (ok) { closeModal(); render(); }
+        };
+      };
+      renderManager();
+    }
+
 
     // Live rates table: 1 unit of [code] = X TWD
     const ratesToTwd = {};
@@ -926,7 +1003,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TabiNote//Travel Planner//ZH", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
         "X-WR-CALNAME:" + icsEscape(room.title || "旅行手帳")
       ];
-      const catLabel = { hotel: "住宿", transport: "交通", food: "餐飲", spot: "景點門票", shopping: "購物其他" };
+      const catLabel = Object.fromEntries(Object.entries(getRoomCategoryMeta(room)).map(([id, meta]) => [id, meta.label]));
       const statusLabel = { confirmed: "已確認", pending: "待預約", onsite: "現場購票" };
       items.forEach(it => {
         const s0 = timeToMinutes(it.startTime);
@@ -938,7 +1015,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           lines.push(`DTSTART;VALUE=DATE:${dateOf(dayNum)}`, `DTEND;VALUE=DATE:${dateOf(dayNum, 1)}`);
         } else {
           let e0 = timeToMinutes(it.endTime);
-          if (e0 === null || e0 === s0) e0 = s0 + (DEFAULT_DURATION_MINS[normalizeCategory(it.category)] || 60);
+          if (e0 === null || e0 === s0) e0 = s0 + (DEFAULT_DURATION_MINS[normalizeRoomCategory(it.category)] || 60);
           else if (e0 < s0) e0 += 1440;   // 跨午夜（例如 23:30 → 06:10）
           const fmt = (mins) => `${dateOf(dayNum, Math.floor(mins / 1440))}T${p2(Math.floor((mins % 1440) / 60))}${p2(mins % 60)}00`;
           lines.push("DTSTART:" + fmt(s0), "DTEND:" + fmt(e0));
@@ -947,13 +1024,13 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         const loc = String(it.location || "").trim();
         if (loc) lines.push("LOCATION:" + icsEscape(loc));
         const desc = [];
-        desc.push(`Day ${dayNum}・${catLabel[normalizeCategory(it.category)] || "行程"}・${statusLabel[it.status] || "現場購票"}`);
+        desc.push(`Day ${dayNum}・${catLabel[normalizeRoomCategory(it.category)] || "行程"}・${statusLabel[it.status] || "現場購票"}`);
         if (it.bookingRef) desc.push("預約代號：" + it.bookingRef);
         if (Number(it.cost) > 0) desc.push(`預估花費：${it.costCurrency || ""} ${Number(it.cost).toLocaleString("en-US")}`.replace("  ", " "));
         if (it.notes) desc.push("備註：" + it.notes);
         if (loc) desc.push("地圖：https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(loc));
         lines.push("DESCRIPTION:" + icsEscape(desc.join("\n")));
-        lines.push("CATEGORIES:" + icsEscape(catLabel[normalizeCategory(it.category)] || "行程"));
+        lines.push("CATEGORIES:" + icsEscape(catLabel[normalizeRoomCategory(it.category)] || "行程"));
         lines.push("STATUS:" + (it.status === "pending" ? "TENTATIVE" : "CONFIRMED"));
         lines.push("END:VEVENT");
       });
@@ -970,7 +1047,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         endTime: it.endTime || "",
         title: it.title || "",
         location: it.location || "",
-        category: normalizeCategory(it.category),
+        category: normalizeRoomCategory(it.category),
         cost: getItemCost(it),
         costCurrency: getItemCurrency(it, room),
         status: it.status || "onsite",
@@ -3226,7 +3303,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
             day: canEditDay(item.day) ? Number(item.day) : defaultDay,
             title: isDuplicate ? `${item.title || ""}（複製）` : item.title,
             checked: isDuplicate ? false : Boolean(item.checked),
-            category: normalizeCategory(item.category),
+            category: normalizeRoomCategory(item.category),
             cost: getItemCost(item),
             costCurrency: getItemCurrency(item, state.room)
           }
@@ -3291,9 +3368,9 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
             <div class="pt-3 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="min-w-0">
-              <label class="block text-xs font-medium text-stone mb-1">分類</label>
+              <div class="flex items-center justify-between mb-1"><label class="block text-xs font-medium text-stone">分類</label>${isOwner() ? `<button type="button" id="manage-categories" class="text-[11px] text-indigo hover:underline">管理分類</button>` : ""}</div>
               <select name="category" class="w-full min-w-0 px-3 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
-                ${Object.entries(CATEGORY_META).map(([k, v]) => `<option value="${k}" ${data.category === k ? "selected" : ""}>${v.icon} ${v.label}</option>`).join("")}
+                ${Object.entries(getRoomCategoryMeta()).map(([k, v]) => `<option value="${k}" ${normalizeRoomCategory(data.category) === k ? "selected" : ""}>${v.icon} ${escapeHtml(v.label)}</option>`).join("")}
               </select>
             </div>
             <div class="min-w-0">
@@ -3347,6 +3424,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       const curSelect = document.getElementById("item-cur");
       const quickWrap = document.getElementById("item-quick-cur-wrap");
       const previewEl = document.getElementById("item-twd-preview");
+      document.getElementById("manage-categories")?.addEventListener("click", openCategoryManagerModal);
 
       function renderQuickCurrencyChips() {
         const favs = getFavoriteCurrencies();
@@ -3770,7 +3848,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const checked = isItemChecked(item);
       const syncAction = pendingSyncAction(item);
       const dayEditable = canEditDay(item.day);
-      const cat = CATEGORY_META[normalizeCategory(item.category)] || CATEGORY_META.spot;
+      const cat = getRoomCategoryMeta()[normalizeRoomCategory(item.category)] || CATEGORY_META.spot;
       const st = STATUS_META[item.status] || STATUS_META.onsite;
       const di = getDayDateInfo(state.room?.startDate, item.day);
 
@@ -4113,7 +4191,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 endTime: normalizeBackupTime(it.endTime),
                 title: str(it.title, 200),
                 location: str(it.location, 300),
-                category: normalizeCategory(it.category),
+                category: normalizeRoomCategory(it.category),
                 status: STATUS_ORDER.includes(it.status) ? it.status : "onsite",
                 bookingRef: str(it.bookingRef, 100),
                 notes: str(it.notes, 2000),
@@ -4189,14 +4267,14 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const exportTime = new Date().toLocaleString("zh-TW", { hour12: false });
 
       const catTotalsBase = {};
-      Object.keys(CATEGORY_META).forEach(k => catTotalsBase[k] = 0);
+      Object.keys(getRoomCategoryMeta()).forEach(k => catTotalsBase[k] = 0);
       items.forEach(it => {
-        const c = normalizeCategory(it.category);
+        const c = normalizeRoomCategory(it.category);
         catTotalsBase[c] = (catTotalsBase[c] || 0) + convertAmountToBase(getItemCost(it), getItemCurrency(it, room), room);
       });
 
       const ticketItems = items
-        .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeCategory(it.category)))
+        .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeRoomCategory(it.category)))
         .sort((a, b) => (a.day - b.day) || ((timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)));
 
       const dayBlocksHtml = Array.from({ length: maxDays }, (_, idx) => idx + 1).map(dayNum => {
@@ -4221,7 +4299,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 本日尚未安排行程
               </div>
             ` : dayItems.map(it => {
-              const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+              const cat = getRoomCategoryMeta()[normalizeRoomCategory(it.category)] || CATEGORY_META.spot;
               const st = STATUS_META[it.status] || STATUS_META.onsite;
               const cost = getItemCost(it);
               const itemCur = getItemCurrency(it, room);
@@ -4299,7 +4377,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </div>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px dashed #E8E1D5;font-size:11px;">
-              ${Object.entries(CATEGORY_META).map(([k, meta]) => {
+              ${Object.entries(getRoomCategoryMeta()).map(([k, meta]) => {
                 const val = Math.round(catTotalsBase[k] || 0);
                 const pct = totalBase ? Math.round((val / totalBase) * 100) : 0;
                 return `<span style="background:#F3EDE2;padding:4px 9px;border-radius:6px;color:#2C2A29;">${meta.icon} ${meta.label}：<strong style="font-family:'DM Mono',monospace;">${escapeHtml(formatMoney(val, base))}</strong> (${pct}%)</span>`;
@@ -4329,7 +4407,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 </thead>
                 <tbody>
                   ${ticketItems.map(it => {
-                    const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+                    const cat = getRoomCategoryMeta()[normalizeRoomCategory(it.category)] || CATEGORY_META.spot;
                     const st = STATUS_META[it.status] || STATUS_META.onsite;
                     return `
                       <tr style="page-break-inside:avoid;break-inside:avoid;">
@@ -4510,6 +4588,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         rateSource: room.rateSource || "下載時匯率快照",
         exportedAt: new Date().toLocaleString("zh-TW", { hour12: false }),
         items: toPlainItems(room),
+        categories: getRoomCategoryMeta(room),
         currencies: CURRENCIES,
         ratesToTwd: snapshotRatesToTwd
       };
@@ -4522,7 +4601,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         `const TRANSIT_TIGHT_MINS = ${TRANSIT_TIGHT_MINS};`,
         `const TRANSIT_FREE_MINS = ${TRANSIT_FREE_MINS};`,
         `const TRANSIT_MODE_RULES = ${safeJsonForScript(TRANSIT_MODE_RULES)};`,
-        `const CATEGORY_META = ${safeJsonForScript(Object.fromEntries(Object.entries(CATEGORY_META).map(([k, v]) => [k, { label: v.label, icon: v.icon }])))};`,
+        `const CATEGORY_META = ${safeJsonForScript(Object.fromEntries(Object.entries(getRoomCategoryMeta(room)).map(([k, v]) => [k, { label: v.label, icon: v.icon }])))};`,
         timeToMinutes, normalizeCategory, itemEffectiveRange, inferTransitMode, transitBetween,
         computeTransitSegments, formatTransitMins, describeTransit, buildDayRouteUrls
       ].map(x => (typeof x === "function" ? x.toString() : x)).join("\n");
@@ -4700,11 +4779,11 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     const DATA = ${safeJson};
     ${sharedHelpersJs}
     const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-    const CAT_META = {
+    const CAT_META = DATA.categories || {
       hotel: { label: "住宿", icon: "🏨" },
       transport: { label: "交通", icon: "✈️" },
       food: { label: "餐飲", icon: "🍜" },
-      spot: { label: "景點門票", icon: "🎫" },
+      spot: { label: "景點", icon: "🎫" },
       shopping: { label: "購物其他", icon: "🛍️" }
     };
     const STATUS_META = { confirmed: "已確認", pending: "待預約", onsite: "現場購票" };
@@ -6190,7 +6269,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
       const filtered = items
         .filter(it => state.selectedDay === 0 || Number(it.day) === state.selectedDay)
-        .filter(it => state.filterCategory === "all" || normalizeCategory(it.category) === state.filterCategory)
+        .filter(it => state.filterCategory === "all" || normalizeRoomCategory(it.category) === state.filterCategory)
         .filter(it => state.filterStatus === "all" || it.status === state.filterStatus)
         .filter(it => {
           if (!state.searchQuery.trim()) return true;
@@ -6203,9 +6282,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         .sort((a, b) => (a.day - b.day) || ((timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)));
 
       const catTotalsBase = {};
-      Object.keys(CATEGORY_META).forEach(k => catTotalsBase[k] = 0);
+      Object.keys(getRoomCategoryMeta()).forEach(k => catTotalsBase[k] = 0);
       items.forEach(it => {
-        const c = normalizeCategory(it.category);
+        const c = normalizeRoomCategory(it.category);
         catTotalsBase[c] = (catTotalsBase[c] || 0) + convertAmountToBase(getItemCost(it), getItemCurrency(it, r), r);
       });
 
@@ -6330,7 +6409,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <div class="grid grid-cols-2 sm:flex gap-2">
                   <select id="dash-cat" class="w-full sm:w-auto px-3 py-2 rounded-xl border border-sand bg-washi/70 text-xs">
                     <option value="all" ${state.filterCategory === "all" ? "selected" : ""}>全部分類</option>
-                    ${Object.entries(CATEGORY_META).map(([k, v]) => `<option value="${k}" ${state.filterCategory === k ? "selected" : ""}>${v.icon} ${v.label}</option>`).join("")}
+                    ${Object.entries(getRoomCategoryMeta()).map(([k, v]) => `<option value="${k}" ${state.filterCategory === k ? "selected" : ""}>${v.icon} ${escapeHtml(v.label)}</option>`).join("")}
                   </select>
                   <select id="dash-status" class="w-full sm:w-auto px-3 py-2 rounded-xl border border-sand bg-washi/70 text-xs">
                     <option value="all" ${state.filterStatus === "all" ? "selected" : ""}>全部狀態</option>
@@ -6355,7 +6434,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             ` : `
               <div class="space-y-3">
                 ${filtered.map((it, idx) => {
-                  const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+                  const cat = getRoomCategoryMeta()[normalizeRoomCategory(it.category)] || CATEGORY_META.spot;
                   const st = STATUS_META[it.status] || STATUS_META.onsite;
                   const di = getDayDateInfo(r.startDate, it.day);
                   const cost = getItemCost(it);
@@ -6423,7 +6502,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <span class="font-mono text-xs text-stone" data-count="${totalBase}" data-count-cur="${base}" data-count-key="bud-total">${formatMoney(totalBase, base)}</span>
               </div>
               <div class="space-y-3">
-                ${Object.entries(CATEGORY_META).map(([k, meta]) => {
+                ${Object.entries(getRoomCategoryMeta()).map(([k, meta]) => {
                   const val = Math.round(catTotalsBase[k] || 0);
                   const pct = totalBase ? Math.round((val / totalBase) * 100) : 0;
                   return `
@@ -6641,7 +6720,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const dayRouteUrls = buildDayRouteUrls(dayItems);
 
       const ticketItems = items
-        .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeCategory(it.category)))
+        .filter(it => (it.bookingRef && it.bookingRef.trim()) || ["hotel", "transport", "spot"].includes(normalizeRoomCategory(it.category)))
         .sort((a, b) => (a.day - b.day) || ((timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0)));
 
       const isDesktopSplit = !isPureMode && state.viewportTier === "desktop";
@@ -6766,7 +6845,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             ` : `
               <ol class="tl-list" aria-label="本日行程時間軸">
                 ${dayItems.map((it, idx) => {
-                  const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+                  const cat = getRoomCategoryMeta()[normalizeRoomCategory(it.category)] || CATEGORY_META.spot;
                   const checked = isItemChecked(it);
                   const justStamped = state.lastStampedId === it.id && checked;
                   const isNext = it.id === nextStopId;
@@ -6838,7 +6917,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   目前尚無票券或預約憑證
                 </div>
               ` : ticketItems.map(it => {
-                const cat = CATEGORY_META[normalizeCategory(it.category)] || CATEGORY_META.spot;
+                const cat = getRoomCategoryMeta()[normalizeRoomCategory(it.category)] || CATEGORY_META.spot;
                 const st = STATUS_META[it.status] || STATUS_META.onsite;
                 const di = getDayDateInfo(r.startDate, it.day);
                 return `
@@ -7673,3 +7752,4 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         navigator.serviceWorker.register("./sw.js").catch((err) => console.info("Service worker 未啟用：", err && err.message));
       });
     }
+
