@@ -106,8 +106,34 @@ service cloud.firestore {
       }
     }
 
+    // 公開手機旅伴快照只包含行程顯示欄位，不包含預約代碼、票券、成員或原始筆記。
+    // 文件 ID 是主控者產生的高熵分享 token；公開訪客只能 get，不能列出或寫入。
+    match /publicCompanions/{shareToken} {
+      function linkedRoomExists() {
+        return request.resource.data.roomId is string
+          && exists(/databases/$(database)/documents/rooms/$(request.resource.data.roomId));
+      }
+      function canPublish() {
+        return isSignedIn()
+          && linkedRoomExists()
+          && (isOwner(get(/databases/$(database)/documents/rooms/$(request.resource.data.roomId)).data)
+            || isEditor(get(/databases/$(database)/documents/rooms/$(request.resource.data.roomId)).data))
+          && request.resource.data.keys().hasOnly(['roomId', 'title', 'subtitle', 'startDate', 'daysCount', 'currency', 'baseCurrency', 'exchangeRate', 'items', 'updatedAt'])
+          && request.resource.data.items is list
+          && request.resource.size() < 450000;
+      }
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if canPublish();
+      allow delete: if isSignedIn()
+        && resource.data.roomId is string
+        && exists(/databases/$(database)/documents/rooms/$(resource.data.roomId))
+        && isOwner(get(/databases/$(database)/documents/rooms/$(resource.data.roomId)).data);
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
+
