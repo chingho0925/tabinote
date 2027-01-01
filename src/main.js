@@ -645,7 +645,10 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       authError: null,
       pendingInviteCode: new URLSearchParams(window.location.search).get("room")?.trim().toUpperCase() || "",
       // 純淨手機旅伴模式：當網址含 ?mode=mobile 或以手機 PWA 獨立 App 開啟時自動啟用
+      isCompanionPage: /(?:^|\/)companion\.html$/i.test(window.location.pathname),
+      isPublicGuest: false,
       isPureMobileMode:
+        /(?:^|\/)companion\.html$/i.test(window.location.pathname) ||
         new URLSearchParams(window.location.search).get("mode")?.toLowerCase() === "mobile" ||
         window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
         window.navigator?.standalone === true,
@@ -719,6 +722,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
     }
 
     function getMyRole() {
+      if (state.isPublicGuest) return "viewer";
       if (!state.room || !state.user) return "viewer";
       if (state.isDemoMode) return state.demoSimulatedRole;
       if (state.room.ownerUid === state.user.uid) return "owner";
@@ -1782,6 +1786,12 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       state.enterRoomTimer = setTimeout(() => {
         state.enterRoomTimer = null;
         if (state.roomId === roomId && !state.room && !state.isDemoMode) {
+          if (state.isPublicGuest) {
+            state.roomId = null;
+            state.view = "companion-link-required";
+            render();
+            return;
+          }
           showToast(navigator.onLine ? "連線逾時，暫時無法載入此房間，請稍後再試" : "目前離線且此房間尚未快取，請連網後開啟一次", "warn");
           leaveWorkspace();
           render();
@@ -1798,18 +1808,25 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
           if (!snap.exists()) {
             if (fromCache) { if (state.room) render(); return; }
             showToast("此行程房間已被主控者刪除", "warn");
-            removeCachedRoom(state.user.uid, roomId);
+            if (state.user?.uid) removeCachedRoom(state.user.uid, roomId);
+            if (state.isPublicGuest) {
+              state.roomId = null;
+              state.view = "companion-link-required";
+              render();
+              return;
+            }
             leaveWorkspace();
             return;
           }
           const data = snap.data();
 
-          const isBanned = Array.isArray(data.bannedUids) && data.bannedUids.includes(state.user.uid);
-          const isStillMember = data.ownerUid === state.user.uid || Boolean(data.members?.[state.user.uid]);
-          if ((isBanned || !isStillMember) && fromCache) return;
-          if (isBanned || !isStillMember) {
+          const viewerUid = state.user?.uid;
+          const isBanned = Boolean(viewerUid && Array.isArray(data.bannedUids) && data.bannedUids.includes(viewerUid));
+          const isStillMember = Boolean(viewerUid && (data.ownerUid === viewerUid || data.members?.[viewerUid]));
+          if ((isBanned || (!state.isPublicGuest && !isStillMember)) && fromCache) return;
+          if (isBanned || (!state.isPublicGuest && !isStillMember)) {
             showToast("您已被主控者移出此行程房間，連線已中斷", "error");
-            removeCachedRoom(state.user.uid, roomId);
+            if (viewerUid) removeCachedRoom(viewerUid, roomId);
             leaveWorkspace();
             return;
           }
@@ -1848,7 +1865,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
             state.convForeign = CURRENCIES[cur]?.quick?.[1] || 1000;
           }
 
-          upsertCachedRoom(state.user.uid, {
+          if (state.user?.uid) upsertCachedRoom(state.user.uid, {
             roomId,
             title: data.title || "未命名行程",
             subtitle: data.subtitle || "",
@@ -1865,6 +1882,12 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         },
         (err) => {
           console.error("Snapshot error:", err);
+          if (state.isPublicGuest) {
+            state.roomId = null;
+            state.view = "companion-link-required";
+            render();
+            return;
+          }
           showToast(`即時同步中斷：${err.code === "permission-denied" ? "存取權限已變更" : err.message}`, "error");
           leaveWorkspace();
         }
@@ -2186,6 +2209,15 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
 
     onAuthStateChanged(auth, (user) => {
       if (state.isDemoMode) return;
+      if (state.isCompanionPage) {
+        state.user = user || null;
+        state.isPublicGuest = true;
+        const code = state.pendingInviteCode;
+        state.pendingInviteCode = "";
+        if (code) enterRoom(code);
+        else { state.view = "companion-link-required"; render(); }
+        return;
+      }
       if (user) {
         state.user = user;
         state.authError = null;
@@ -2222,7 +2254,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         state.user = null;
         state.room = null;
         state.roomId = null;
-        state.view = "login";
+        state.view = state.isCompanionPage ? "companion-link-required" : "login";
         render();
       }
     });
@@ -2230,7 +2262,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
     setTimeout(() => {
       if (state.view === "loading" && !state.user && !state.isDemoMode) {
         state.authError = "連線 Firebase 逾時（可能網路受限），請先登入或改用單機預覽體驗模式。";
-        state.view = "login";
+        state.view = state.isCompanionPage ? "companion-link-required" : "login";
         render();
       }
     }, 6000);
@@ -3932,7 +3964,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
     // 系統分享選單（手機）；不支援時退回複製
     async function shareRoomInvite(kind = "collab") {
-      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}${kind === "mobile" ? "&mode=mobile" : ""}`;
+      const url = kind === "mobile"
+        ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?room=${encodeURIComponent(state.roomId || "")}`
+        : `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}`;
       const title = state.room?.title || "旅行手帳";
       const text = kind === "mobile"
         ? `「${title}」手機旅伴連結\n邀請碼：${state.roomId}`
@@ -4312,7 +4346,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         const manifestKey = `${roomId}|${roomTitle}`;
         if (manifestKey === lastManifestKey && currentManifestBlobUrl) return;
         lastManifestKey = manifestKey;
-        const startUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&mode=mobile`;
+        const startUrl = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?room=${encodeURIComponent(roomId)}`;
         const baseDir = new URL("./", window.location.href).href;
 
         const manifest = {
@@ -4913,7 +4947,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
     }
 
     function openPureMobileShareModal() {
-      const pureUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(state.roomId || "")}&mode=mobile`;
+      const pureUrl = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, "companion.html")}?room=${encodeURIComponent(state.roomId || "")}`;
       openModal(`
         <div class="px-5 py-4 border-b border-sand flex items-center justify-between bg-washi/70 shrink-0">
           <div>
@@ -5161,6 +5195,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <p class="mt-1 text-xs text-stone">正在建立安全連線…</p>
           </div>
         `;
+        return;
+      }
+      if (state.view === "companion-link-required") {
+        root.innerHTML = `<main class="min-h-[100dvh] flex items-center justify-center p-6 text-center"><section class="max-w-sm rounded-3xl border border-sand bg-ivory p-6 shadow-editorial"><img src="./favicon.svg" alt="" width="48" height="48" class="mx-auto w-12 h-12"/><h1 class="mt-4 font-serif text-xl font-bold text-sumi">手機旅伴</h1><p class="mt-2 text-sm text-stone">請使用包含行程代碼的手機旅伴連結開啟行程。</p></section></main>`;
         return;
       }
       if (state.view === "login") { renderLoginView(root); return; }
@@ -5463,9 +5501,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 <h1 class="font-serif font-bold text-base sm:text-lg text-sumi truncate mt-0.5">${escapeHtml(r.title)}</h1>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button id="btn-pm-shopping" class="px-2.5 py-2 rounded-xl border border-indigo/25 bg-indigo/5 text-xs font-medium text-indigo" title="開啟共享購物清單">🛍️ <span class="hidden sm:inline">清單</span></button>
+                <button id="btn-pm-shopping" class="px-2.5 py-2 rounded-xl border border-indigo/25 bg-indigo/5 text-xs font-medium text-indigo" title="${state.activeTab === "shopping" ? "返回行程" : "開啟共享購物清單"}">${state.activeTab === "shopping" ? "←" : "🛍️"} <span class="hidden sm:inline">${state.activeTab === "shopping" ? "行程" : "清單"}</span></button>
                 <button id="btn-pm-download" class="px-2.5 py-2 rounded-xl border border-sand bg-ivory hover:bg-paper text-xs font-medium text-matcha" title="下載離線單檔">📥 離線檔</button>
-                <button id="btn-exit-pure-mobile" class="px-2.5 py-2 rounded-xl border border-sand bg-washi hover:bg-paper text-xs font-medium text-stone">完整版</button>
               </div>
             </div>
           </header>
@@ -5477,26 +5514,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
         document.getElementById("btn-pm-download").onclick = () => downloadOfflineMobileCompanionHtml(r);
         document.getElementById("btn-pm-shopping").onclick = () => {
-          state.isPureMobileMode = false;
-          state.activeTab = "shopping";
-          const nextUrl = new URL(window.location.href);
-          nextUrl.searchParams.delete("mode");
-          window.history.replaceState({}, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
-          render();
-        };
-        document.getElementById("btn-exit-pure-mobile").onclick = () => {
-          state.isPureMobileMode = false;
-          // 桌機雙欄版右側已固定顯示換算器，避免左欄也停在「匯率換算」分頁造成重複
-          if (state.viewportTier === "desktop" && state.mobileSubView === "converter") {
-            state.mobileSubView = "itinerary";
-          }
-          const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-          window.history.replaceState({}, "", cleanUrl);
+          state.activeTab = state.activeTab === "shopping" ? "mobile" : "shopping";
           render();
         };
 
         const container = document.getElementById("tab-content");
-        renderTabSafely(container, () => renderMobileCompanionTab(container, true));
+        renderTabSafely(container, () => state.activeTab === "shopping" ? renderShoppingTab(container) : renderMobileCompanionTab(container, true));
         return;
       }
 
