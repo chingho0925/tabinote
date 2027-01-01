@@ -7028,7 +7028,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div>
                 <h2 class="font-serif text-xl sm:text-2xl font-bold text-sumi">🛍️ 旅行購物清單</h2>
-                <p class="mt-1 text-sm text-stone">與旅伴共用一份清單，買到就勾選，大家都能即時看到進度。</p>
               </div>
               <div class="shrink-0 rounded-xl bg-matcha/10 border border-matcha/25 px-3.5 py-2 text-xs text-matcha">
                 已完成 <strong class="font-mono">${completed.length}</strong> / <strong class="font-mono">${list.length}</strong> 項
