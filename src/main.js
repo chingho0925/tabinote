@@ -1005,9 +1005,9 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         : { level: "ok", label: "預約狀態", detail: "沒有待預約項目" });
       if (noRef.length > 0) checks.push({ level: "warn", label: "預約代號", detail: `${noRef.length} 項已確認但未填代號`, action: "status:confirmed" });
       checks.push(overlapCount > 0
-        ? { level: "bad", label: "時段衝突", detail: `${conflicts.length} 組明確重疊` + (implied.length ? `、${implied.length} 組依預設時長推算可能重疊` : "") }
+        ? { level: "bad", label: "時段衝突", detail: `${conflicts.length} 組明確重疊` + (implied.length ? `、${implied.length} 組依預設時長推算可能重疊` : ""), action: conflicts[0] ? `conflict:${conflicts[0].day}` : `day:${implied[0]?.day || 1}` }
         : { level: "ok", label: "時段衝突", detail: "沒有重疊" });
-      if (tight.length > 0) checks.push({ level: "warn", label: "移動緩衝", detail: `${tight.length} 處相鄰行程地點不同且間隔不足 ${TRANSIT_TIGHT_MINS} 分鐘` });
+      if (tight.length > 0) checks.push({ level: "warn", label: "移動緩衝", detail: `${tight.length} 處相鄰行程地點不同且間隔不足 ${TRANSIT_TIGHT_MINS} 分鐘`, action: `day:${tight[0].day}` });
       if (emptyDays.length > 0) checks.push({ level: "warn", label: "空白天數", detail: emptyDays.map(d => `Day ${d}`).join("、") + " 尚無行程", action: `day:${emptyDays[0]}` });
       if (noLoc.length > 0) checks.push({ level: "warn", label: "地點", detail: `${noLoc.length} 項未填地點，無法產生地圖連結` });
       return checks;
@@ -1028,12 +1028,65 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
               <div class="flex items-start gap-2 text-xs">
                 <span class="${color[c.level]} font-bold w-4 shrink-0">${icon[c.level]}</span>
                 <div class="min-w-0 flex-1 break-words"><span class="font-medium text-sumi">${c.label}</span><span class="text-stone">：${escapeHtml(c.detail)}</span></div>
-                ${c.action ? `<button type="button" data-check-action="${c.action}" class="btn-check-action shrink-0 px-2 py-1 rounded-lg bg-indigo/10 text-indigo hover:bg-indigo/15 font-medium transition">查看</button>` : ""}
+                ${c.action ? `<button type="button" data-check-action="${c.action}" class="btn-check-action shrink-0 px-2 py-1 rounded-lg bg-indigo/10 text-indigo hover:bg-indigo/15 font-medium transition">${c.action.startsWith("conflict:") ? "前往衝突" : c.label === "移動緩衝" ? "查看空檔" : "查看"}</button>` : ""}
               </div>
             `).join("")}
           </div>
         </details>
       `;
+    }
+
+    function renderPriorityTasks(items, conflicts) {
+      const scheduleWarnings = detectScheduleWarnings(items);
+      const implied = scheduleWarnings.filter(w => w.type === "implied");
+      const tight = scheduleWarnings.filter(w => w.type === "tight");
+      const pending = items.filter(item => item.status === "pending");
+      const unnumbered = items.filter(item => item.status === "confirmed" && !(item.bookingRef || "").trim());
+      const noLocation = items.filter(item => !(item.location || "").trim());
+      const tasks = [];
+      if (conflicts.length || implied.length) {
+        const first = conflicts[0] || implied[0];
+        tasks.push({ icon: "⏰", title: "調整行程時間", detail: `${conflicts.length + implied.length} 組時間重疊或可能重疊 · Day ${first.day}`, action: `conflict:${first.day}`, tone: "border-akane/25 bg-akane/5" });
+      }
+      if (tight.length) {
+        const first = tight[0];
+        tasks.push({ icon: "🧭", title: "確認移動時間", detail: `Day ${first.day}：${first.a.title} → ${first.b.title}，只有 ${formatTransitMins(first.gap)} 空檔`, action: `day:${first.day}`, tone: "border-amber/35 bg-amber/5" });
+      }
+      if (pending.length || unnumbered.length) {
+        tasks.push({ icon: "🎫", title: "完成預約資料", detail: `${pending.length ? `${pending.length} 項待預約` : ""}${pending.length && unnumbered.length ? " · " : ""}${unnumbered.length ? `${unnumbered.length} 項已確認但缺代號` : ""}`, action: `status:${pending.length ? "pending" : "confirmed"}`, tone: "border-indigo/20 bg-indigo/5" });
+      }
+      if (noLocation.length) tasks.push({ icon: "📍", title: "補上行程地點", detail: `${noLocation.length} 項缺少地點，無法開啟地圖或查天氣`, action: `location:${noLocation[0].day}`, tone: "border-sand bg-washi" });
+      return `
+        <section class="rounded-2xl border border-sand bg-ivory p-4 sm:p-5 shadow-editorial" aria-labelledby="priority-tasks-title">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h2 id="priority-tasks-title" class="font-serif text-base sm:text-lg font-bold text-sumi">先處理這些</h2>
+              <p class="mt-0.5 text-xs text-stone">把會影響出發安排的項目集中在這裡。</p>
+            </div>
+            <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${tasks.length ? "bg-amber/15 text-amber-ink" : "bg-matcha/10 text-matcha"}">${tasks.length ? `${tasks.length} 項` : "目前順暢"}</span>
+          </div>
+          ${tasks.length ? `<ul class="mt-3 space-y-2">${tasks.map(task => `
+            <li class="flex items-center gap-3 rounded-xl border ${task.tone} px-3 py-2.5">
+              <span aria-hidden="true" class="text-base">${task.icon}</span>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold text-sumi">${escapeHtml(task.title)}</div>
+                <div class="mt-0.5 text-xs text-stone break-words">${escapeHtml(task.detail)}</div>
+              </div>
+              <button type="button" data-check-action="${task.action}" class="btn-check-action shrink-0 rounded-lg bg-indigo/10 px-3 py-2 text-xs font-medium text-indigo hover:bg-indigo/15">處理</button>
+            </li>`).join("")}</ul>` : `<p class="mt-3 rounded-xl bg-matcha/5 px-3 py-3 text-xs text-matcha">目前沒有時間衝突或待預約項目。</p>`}
+        </section>`;
+    }
+
+    function getConflictResolution(conflict) {
+      const aRange = itemEffectiveRange(conflict?.a);
+      const bRange = itemEffectiveRange(conflict?.b);
+      if (!conflict || !aRange || !bRange) return null;
+      const distinctLocations = conflict.a.location && conflict.b.location && conflict.a.location.trim() !== conflict.b.location.trim();
+      const buffer = distinctLocations ? TRANSIT_TIGHT_MINS : 0;
+      const start = aRange.e + buffer;
+      const duration = Math.max(30, bRange.e - bRange.s);
+      if (start + duration > 1440) return null;
+      return { start: minutesToTime(start), end: minutesToTime(start + duration), buffer };
     }
 
     function computeNextStopId(dayItems, room, dayNum) {
@@ -1050,6 +1103,16 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
         return rg && rg.e > nowMins;
       });
       return next ? next.id : null;
+    }
+
+    function getTripTodayDayNumber(room, maxDays) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(room?.startDate || ""));
+      if (!match) return null;
+      const start = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      const now = new Date();
+      const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const day = Math.floor((today - start) / 86400000) + 1;
+      return day >= 1 && day <= Number(maxDays) ? day : null;
     }
 
     function getMobileNowNext(dayItems, room, dayNum) {
@@ -3723,25 +3786,22 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       if (!conflict || !canEditDay(conflict.day)) {
         return showToast(`Day ${conflict?.day || ""} 已被鎖定，無法自動調整時間`, "warn");
       }
-      const aEndMins = timeToMinutes(conflict.a.endTime);
-      const bStartMins = timeToMinutes(conflict.b.startTime);
-      const bEndMins = timeToMinutes(conflict.b.endTime);
-      if (aEndMins === null || bStartMins === null || bEndMins === null) return;
-
-      const rawDur = bEndMins < bStartMins ? (bEndMins + 1440 - bStartMins) : (bEndMins - bStartMins);
-      const duration = Math.max(30, rawDur);
-      const aStartMins = timeToMinutes(conflict.a.startTime);
-      if ((aStartMins !== null && aEndMins < aStartMins) || aEndMins + duration > 1440) {
+      const proposed = getConflictResolution(conflict);
+      if (!proposed) {
         showToast("前項行程已跨午夜，請手動將後項調整至隔日", "warn");
         return;
       }
-      const newStart = minutesToTime(aEndMins);
-      const newEnd = minutesToTime(aEndMins + duration);
-
-      const items = (state.room.items || []).map(it =>
-        it.id === conflict.b.id ? { ...it, startTime: newStart, endTime: newEnd } : it
+      const oldRange = `${conflict.b.startTime || "--:--"}–${conflict.b.endTime || "--:--"}`;
+      const bufferText = proposed.buffer ? `，並預留 ${proposed.buffer} 分鐘移動時間` : "";
+      openConfirmModal(
+        "預覽行程順延",
+        `「${conflict.b.title}」將由 ${oldRange} 調整為 ${proposed.start}–${proposed.end}${bufferText}。確認後會同步給旅伴。`,
+        "確認順延",
+        async () => {
+          const items = (state.room.items || []).map(it => it.id === conflict.b.id ? { ...it, startTime: proposed.start, endTime: proposed.end } : it);
+          await safeUpdateRoom({ items }, `已將「${conflict.b.title}」調整至 ${proposed.start}–${proposed.end}`);
+        }
       );
-      await safeUpdateRoom({ items }, `已將「${conflict.b.title}」順延至 ${newStart}–${newEnd}，解除時段重疊！`);
     }
 
     // 防連點：同一個項目的寫入還在等伺服器回應時，忽略後續點擊，避免弱網下自己跟自己版本衝突
@@ -5792,7 +5852,21 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         [/(?:香港)/, "Hong Kong"],
         [/(?:東京)/, "Tokyo, Japan"],
         [/(?:首爾)/, "Seoul, South Korea"],
-        [/(?:曼谷)/, "Bangkok, Thailand"]
+        [/(?:曼谷)/, "Bangkok, Thailand"],
+        [/(?:成田|Narita)/i, "Narita, Chiba, Japan"],
+        [/(?:浦安|舞濱|舞浜|千葉|迪士尼海洋|迪士尼樂園|Tokyo Disney)/i, "Urayasu, Chiba, Japan"],
+        [/(?:東京|新宿|淺草|浅草|澀谷|渋谷|押上|台東|臺東|墨田|歌舞伎|日暮里|Tokyo|Shinjuku|Asakusa|Shibuya|Oshiage)/i, "Tokyo, Japan"],
+        [/(?:大阪|Osaka)/i, "Osaka, Japan"],
+        [/(?:京都|Kyoto)/i, "Kyoto, Japan"],
+        [/(?:福岡|Fukuoka)/i, "Fukuoka, Japan"],
+        [/(?:名古屋|Nagoya)/i, "Nagoya, Japan"],
+        [/(?:札幌|Sapporo)/i, "Sapporo, Japan"],
+        [/(?:釜山|Busan)/i, "Busan, South Korea"],
+        [/(?:濟州|濟州島|Jeju)/i, "Jeju City, South Korea"],
+        [/(?:新加坡|Singapore)/i, "Singapore"],
+        [/(?:巴黎|Paris)/i, "Paris, France"],
+        [/(?:倫敦|London)/i, "London, United Kingdom"],
+        [/(?:紐約|New York)/i, "New York City, United States"]
       ];
       const candidates = [
         raw,
@@ -5808,6 +5882,15 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         const alias = aliases.find(([pattern]) => pattern.test(candidate));
         if (alias) candidates.push(alias[1]);
       }
+      // Open-Meteo 的地名庫以城市與行政區為主；地址、航廈、店名和路線文字先轉成可定位的城市。
+      const destination = routeParts[0] || raw;
+      const knownPlace = aliases.find(([pattern]) => pattern.test(destination)) || aliases.find(([pattern]) => pattern.test(raw));
+      if (knownPlace) candidates.unshift(knownPlace[1]);
+      const compact = terminalClean
+        .replace(/\b(?:第\s*)?\d+(?:[-–]\d+)*(?:\s*樓|F|號|番地|丁目|階)?\b/gi, " ")
+        .replace(/(?:機場|國際機場|航廈|航站|車站|乘船處|本店|百貨|飯店|酒店|旅館|展望台|水上巴士|地鐵站|火車站)/g, " ")
+        .replace(/[，,、/|｜:：]+/g, " ").replace(/\s+/g, " ").trim();
+      if (compact) candidates.push(compact);
       return [...new Set(candidates.map(candidate => String(candidate).trim()).filter(Boolean))];
     }
     async function loadTripWeatherForItems(room, items) {
@@ -5826,11 +5909,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               continue;
             }
             const url = new URL("https://geocoding-api.open-meteo.com/v1/search");
-            url.search = new URLSearchParams({ name: candidate, count: "1", language, format: "json" });
+            url.search = new URLSearchParams({ name: candidate, count: "5", language, format: "json" });
             try {
               const response = await fetch(url);
               if (!response.ok) throw new Error(`地點查詢服務回應 ${response.status}`);
-              const result = (await response.json()).results?.[0] || null;
+              const results = (await response.json()).results || [];
+              const result = results.find(location => location.feature_code === "PPLC") || results[0] || null;
               tripWeatherGeocodeCache.set(key, result);
               if (result) return result;
             } catch (error) {
@@ -5876,15 +5960,19 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           const item = itemsById.get(el.dataset.weatherItem);
           if (!item?.location) { el.textContent = "無地點"; continue; }
           try {
-            const geo = await getGeo(String(item.location));
+            const geo = await getGeo(`${String(item.location)} ${String(item.title || "")}`);
             if (!geo) throw new Error("找不到此地點");
             const forecast = await getForecast(geo);
             if (state.roomId !== roomId || !el.isConnected || el.dataset.weatherItem !== String(item.id)) continue;
             const date = tripWeatherIsoDate(room.startDate, item.day);
             const i = (forecast.daily?.time || []).indexOf(date);
             if (i < 0) {
-              el.textContent = "無預報";
-              el.title = "此日期超出目前可用的 16 天預報範圍";
+              const lastDate = forecast.daily?.time?.at(-1) || "";
+              const isPast = date && date < (forecast.daily?.time?.[0] || "");
+              el.textContent = isPast ? "日期已過" : "預報尚未開放";
+              el.title = isPast
+                ? `此行程日期 ${date} 已過，點擊可查看氣象資訊`
+                : `目前僅能查到未來約 16 天的預報${lastDate ? `（至 ${lastDate}）` : ""}；此行程日期 ${date} 尚無預報，點擊可查看氣象資訊`;
               continue;
             }
             const daily = forecast.daily;
@@ -5898,7 +5986,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             el.setAttribute("aria-label", `${item.location} ${date} 天氣：${tempText}，降雨機率 ${rainText}；點擊查看天氣`);
           } catch (error) {
             if (state.roomId !== roomId || !el.isConnected) continue;
-            el.textContent = error.message === "找不到此地點" ? "無法定位" : "天氣暫不可用";
+            el.textContent = error.message === "找不到此地點" ? "請補城市" : "天氣暫不可用";
             el.title = `${error.message || "天氣暫時無法載入"}；點擊仍可查看 Google 天氣搜尋結果`;
           }
         }
@@ -6021,11 +6109,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </div>
         </div>
 
+        ${renderPriorityTasks(items, conflicts)}
         ${renderTripChecksPanel(buildTripChecks(r, items, conflicts, totalBase, budgetBase))}
 
         <!-- Time Conflict Banner -->
         ${conflicts.length > 0 ? `
-          <div class="p-4 rounded-2xl bg-akane/10 border border-akane/35 space-y-2.5">
+          <div id="time-conflict-banner" class="p-4 rounded-2xl bg-akane/10 border border-akane/35 space-y-2.5">
             <div class="text-xs font-bold text-akane-ink">⚠️ 偵測到時段重疊</div>
             ${conflicts.map((c, idx) => `
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-ivory/80 p-3 rounded-xl border border-akane/20 text-xs">
@@ -6035,9 +6124,12 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                   「<strong>${escapeHtml(c.b.title)}</strong>」(${escapeHtml(c.b.startTime)}–${escapeHtml(c.b.endTime)}) 時段重疊
                 </div>
                 ${canEditDay(c.day) ? `
-                  <button data-resolve-idx="${idx}" class="btn-resolve-conflict px-3 py-2 rounded-lg bg-akane text-white font-medium hover:bg-akane/90 transition self-start sm:self-auto shrink-0">
-                    ⚡ 自動順延後項
-                  </button>
+                  <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                    ${getConflictResolution(c) ? `<span class="text-stone">建議 ${getConflictResolution(c).start}–${getConflictResolution(c).end}${getConflictResolution(c).buffer ? `（含 ${getConflictResolution(c).buffer} 分移動緩衝）` : ""}</span>` : ""}
+                    <button data-resolve-idx="${idx}" class="btn-resolve-conflict px-3 py-2 rounded-lg bg-akane text-white font-medium hover:bg-akane/90 transition">
+                      ⚡ 預覽並順延
+                    </button>
+                  </div>
                 ` : `<span class="text-stone shrink-0">🔒 該日已鎖定</span>`}
               </div>
             `).join("")}
@@ -6312,7 +6404,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           const [kind, val] = (btn.dataset.checkAction || "").split(":");
           if (kind === "status") { state.filterStatus = val; state.selectedDay = 0; state.filterCategory = "all"; state.searchQuery = ""; }
           if (kind === "day") { state.selectedDay = Number(val) || 0; state.filterStatus = "all"; state.filterCategory = "all"; state.searchQuery = ""; }
+          if (kind === "conflict") { state.selectedDay = Number(val) || 0; state.filterStatus = "all"; state.filterCategory = "all"; state.searchQuery = ""; }
+          if (kind === "location") { state.selectedDay = Number(val) || 0; state.filterStatus = "all"; state.filterCategory = "all"; state.searchQuery = ""; }
           render();
+          requestAnimationFrame(() => {
+            const target = kind === "conflict" ? document.getElementById("time-conflict-banner") : document.querySelector(".tl-list");
+            target?.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
         };
       });
 
@@ -6373,6 +6471,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         .filter(it => Number(it.day) === state.mobileDay)
         .sort((a, b) => (timeToMinutes(a.startTime) ?? 0) - (timeToMinutes(b.startTime) ?? 0));
 
+      const tripTodayDay = getTripTodayDayNumber(r, maxDays);
       const nextStopId = computeNextStopId(dayItems, r, state.mobileDay);
       const nowNext = getMobileNowNext(dayItems, r, state.mobileDay);
       const dayRouteUrls = buildDayRouteUrls(dayItems);
@@ -6449,6 +6548,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </div>
 
           ${state.mobileSubView === "itinerary" ? `
+            <div class="flex items-center justify-between gap-2 px-1">
+              <span class="text-xs font-medium text-stone">行程日期</span>
+              ${tripTodayDay ? `<button type="button" id="btn-mobile-today" class="rounded-full border border-indigo/25 bg-indigo/5 px-3 py-1.5 text-xs font-medium text-indigo">回到今天 · Day ${tripTodayDay}</button>` : `<span class="text-[11px] text-stone">滑動切換日期</span>`}
+            </div>
             <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
               ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
                 const di = getDayDateInfo(r.startDate, d);
@@ -6473,8 +6576,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                     ${nowNext.item ? `
                       <div class="mt-1 font-serif text-base font-bold text-sumi break-words">${escapeHtml(nowNext.item.title)}</div>
                       <div class="mt-1 text-xs font-mono text-stone">${escapeHtml(nowNext.item.startTime || "--:--")}${nowNext.item.endTime ? `–${escapeHtml(nowNext.item.endTime)}` : ""}${nowNext.item.location ? ` · ${escapeHtml(nowNext.item.location)}` : ""}</div>
+                      ${nowNext.item.bookingRef ? `<div class="mt-2 inline-flex items-center gap-2 rounded-lg border border-sand bg-ivory px-2.5 py-1.5 text-xs"><span class="text-stone">憑證</span><strong class="font-mono text-sumi">${escapeHtml(nowNext.item.bookingRef)}</strong><button type="button" data-copy-ticket="${escapeHtml(nowNext.item.bookingRef)}" class="btn-copy-ticket rounded-md bg-paper px-2 py-1 font-medium text-indigo">複製</button></div>` : ""}
                     ` : `<div class="mt-1 font-serif text-base font-bold text-sumi">${dayItems.every(isItemChecked) ? "行程已完成" : "今天的安排已結束"}</div>`}
-                    ${nowNext.following ? `<div class="mt-2 text-xs text-stone">接著：${escapeHtml(nowNext.following.startTime || "--:--")} · ${escapeHtml(nowNext.following.title)}</div>` : ""}
+                    ${nowNext.following ? `<div class="mt-2 text-xs text-stone">接著：${escapeHtml(nowNext.following.startTime || "--:--")} · ${escapeHtml(nowNext.following.title)}${nowNext.following.location ? ` · ${escapeHtml(nowNext.following.location)}` : ""}</div>` : ""}
                   </div>
                   ${nowNext.item ? `<button data-sheet-id="${escapeHtml(nowNext.item.id)}" class="sheet-trigger shrink-0 px-3 py-2 rounded-xl bg-indigo text-white text-xs font-medium">查看</button>` : ""}
                 </div>
@@ -6634,6 +6738,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       document.querySelectorAll(".mday-btn").forEach(b => {
         b.onclick = () => { state.mobileDay = Number(b.dataset.mday); render(); };
       });
+      const todayBtn = document.getElementById("btn-mobile-today");
+      if (todayBtn && tripTodayDay) todayBtn.onclick = () => { state.mobileDay = tripTodayDay; render(); };
       document.querySelectorAll(".sheet-trigger").forEach(el => {
         el.onclick = () => {
           const item = (state.room.items || []).find(i => i.id === el.dataset.sheetId);
