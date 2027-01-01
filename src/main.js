@@ -690,7 +690,7 @@ import { budgetLevel, buildDayRouteUrls, computeTransitSegments, describeTransit
       unsubMemberEmails: null,
       memberEmailsRoomId: null,
       demoRoomsMap: {},
-      checksCollapsed: false,
+      checksCollapsed: true,
     };
 
     // Listen for responsive breakpoint transitions (Mobile <-> Tablet <-> Desktop)
@@ -6256,7 +6256,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <div class="md:col-span-2 lg:col-span-1 bg-ivory border border-sand rounded-2xl p-4 sm:p-5 shadow-editorial flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between gap-2 text-xs text-stone">
-                <span>當地匯率與行程健康度</span>
+                <span>當地匯率</span>
                 <button id="btn-kpi-refresh-rate" class="text-indigo hover:underline font-medium shrink-0">🔄 更新匯率</button>
               </div>
               <div class="mt-2 font-mono text-base sm:text-lg font-bold text-sumi">
@@ -6264,11 +6264,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
               </div>
               <div class="text-xs text-stone mt-0.5 truncate">${escapeHtml(r.rateSource || "參考匯率")}</div>
             </div>
-            <div class="mt-3 flex items-center justify-between text-xs">
-              ${conflicts.length > 0
-                ? `<span class="text-akane-ink font-medium">⚠️ 偵測到 ${conflicts.length} 組時段重疊</span>`
-                : `<span class="text-matcha font-medium">✓ 所有行程時段順暢無衝突</span>`
-              }
+            <div class="mt-3 flex justify-end text-xs">
               <button id="btn-export-pdf" class="px-2.5 py-1.5 rounded-lg bg-indigo/10 hover:bg-indigo/15 text-indigo font-medium transition whitespace-nowrap">📄 匯出 PDF 手帳</button>
             </div>
           </div>
@@ -6279,8 +6275,9 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
 
         <!-- Time Conflict Banner -->
         ${conflicts.length > 0 ? `
-          <div id="time-conflict-banner" class="p-4 rounded-2xl bg-akane/10 border border-akane/35 space-y-2.5">
-            <div class="text-xs font-bold text-akane-ink">⚠️ 偵測到時段重疊</div>
+          <details id="time-conflict-banner" class="p-4 rounded-2xl bg-akane/10 border border-akane/35">
+            <summary class="cursor-pointer text-xs font-bold text-akane-ink">⚠️ 時段重疊 · ${conflicts.length} 組，展開查看行程與建議</summary>
+            <div class="mt-3 space-y-2.5">
             ${conflicts.map((c, idx) => `
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-ivory/80 p-3 rounded-xl border border-akane/20 text-xs">
                 <div class="break-words">
@@ -6298,7 +6295,8 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
                 ` : `<span class="text-stone shrink-0">🔒 該日已鎖定</span>`}
               </div>
             `).join("")}
-          </div>
+            </div>
+          </details>
         ` : ""}
 
         <!-- Main Studio Split: 12-Col on Desktop (8 Timeline + 4 Sticky Budget Sidebar), Stacked on Mobile/Tablet -->
@@ -6574,6 +6572,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           render();
           requestAnimationFrame(() => {
             const target = kind === "conflict" ? document.getElementById("time-conflict-banner") : document.querySelector(".tl-list");
+            if (kind === "conflict" && target instanceof HTMLDetailsElement) target.open = true;
             target?.scrollIntoView({ behavior: "smooth", block: "start" });
           });
         };
