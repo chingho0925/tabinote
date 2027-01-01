@@ -5093,15 +5093,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
             </details>
           </div>
 
-          <div class="p-4 rounded-2xl bg-ivory border border-sand space-y-2.5">
-            <div class="text-xs font-bold text-sumi">方式二：下載「離線隨身單檔」存入手機（出國無網路也能用）</div>
-            <p class="text-xs text-stone leading-relaxed">
-              將目前所有行程、預約代號與匯率快照打包成一個輕量離線網頁檔，存入手機「檔案 / Downloads」後，搭飛機或沒有漫遊網路時也能直接開啟查看與蓋「済」打卡章。
-            </p>
-            <button type="button" id="pm-download-offline" class="w-full py-2.5 rounded-xl bg-matcha text-white text-xs font-medium hover:bg-matcha/90 transition">
-              📥 下載離線版純淨手機旅伴 (.html)
-            </button>
-          </div>
         </div>
       `, "max-w-lg");
 
@@ -5121,10 +5112,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         }
         try { window.history.replaceState({}, "", pureUrl); } catch (_) {}
         render();
-      };
-      document.getElementById("pm-download-offline").onclick = () => {
-        closeModal();
-        downloadOfflineMobileCompanionHtml(state.room);
       };
     }
 
@@ -5604,16 +5591,10 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <header class="bg-ivory/95 backdrop-blur-xs border-b border-sand sticky top-0 z-30 pt-safe">
             <div class="max-w-xl mx-auto px-4 py-3 flex items-center justify-between gap-2.5">
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-xs font-mono px-2 py-0.5 rounded-full bg-matcha/15 text-matcha border border-matcha/30 font-bold">📲 純淨手機旅伴</span>
-                  <span class="font-mono text-xs text-stone">${escapeHtml(state.roomId)}</span>
-                  ${renderSyncPill()}
-                </div>
                 <h1 class="font-serif font-bold text-base sm:text-lg text-sumi truncate mt-0.5">${escapeHtml(r.title)}</h1>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button id="btn-pm-shopping" class="px-2.5 py-2 rounded-xl border border-indigo/25 bg-indigo/5 text-xs font-medium text-indigo" title="${state.activeTab === "shopping" ? "返回行程" : "開啟共享購物清單"}">${state.activeTab === "shopping" ? "←" : "🛍️"} <span class="hidden sm:inline">${state.activeTab === "shopping" ? "行程" : "清單"}</span></button>
-                <button id="btn-pm-download" class="px-2.5 py-2 rounded-xl border border-sand bg-ivory hover:bg-paper text-xs font-medium text-matcha" title="下載離線單檔">📥 離線檔</button>
               </div>
             </div>
           </header>
@@ -5623,7 +5604,6 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           </main>
         `;
 
-        document.getElementById("btn-pm-download").onclick = () => downloadOfflineMobileCompanionHtml(r);
         document.getElementById("btn-pm-shopping").onclick = () => {
           state.activeTab = state.activeTab === "shopping" ? "mobile" : "shopping";
           render();
@@ -6733,7 +6713,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           ${state.mobileSubView === "itinerary" ? `
             <div class="flex items-center justify-between gap-2 px-1">
               <span class="text-xs font-medium text-stone">行程日期</span>
-              ${tripTodayDay ? `<button type="button" id="btn-mobile-today" class="rounded-full border border-indigo/25 bg-indigo/5 px-3 py-1.5 text-xs font-medium text-indigo">回到今天 · Day ${tripTodayDay}</button>` : `<span class="text-[11px] text-stone">滑動切換日期</span>`}
+              ${tripTodayDay ? `<button type="button" id="btn-mobile-today" class="rounded-full border border-indigo/25 bg-indigo/5 px-3 py-1.5 text-xs font-medium text-indigo">回到今天 · Day ${tripTodayDay}</button>` : ""}
             </div>
             <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
               ${Array.from({ length: maxDays }, (_, i) => i + 1).map(d => {
@@ -7695,4 +7675,3 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         navigator.serviceWorker.register("./sw.js").catch((err) => console.info("Service worker 未啟用：", err && err.message));
       });
     }
-
