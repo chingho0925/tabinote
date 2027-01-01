@@ -18,7 +18,7 @@ export const CATEGORY_META = {
   hotel:     { label: "住宿", icon: "🏨", badge: "bg-amber/15 text-amber-ink border-amber/30", bar: "bg-amber" },
   transport: { label: "交通", icon: "✈️", badge: "bg-indigo/10 text-indigo border-indigo/25", bar: "bg-indigo" },
   food:      { label: "餐飲", icon: "🍜", badge: "bg-akane/10 text-akane-ink border-akane/25", bar: "bg-akane" },
-  spot:      { label: "景點門票", icon: "🎫", badge: "bg-matcha/15 text-matcha border-matcha/25", bar: "bg-matcha" },
+  spot:      { label: "景點", icon: "🎫", badge: "bg-matcha/15 text-matcha border-matcha/25", bar: "bg-matcha" },
   shopping:  { label: "購物其他", icon: "🛍️", badge: "bg-purple-700/10 text-purple-800 border-purple-700/20", bar: "bg-purple-700" }
 };
 
@@ -120,3 +120,4 @@ export const EMOJI_TO_ICON = {
 };
 
 export const ICON_SKIP = new Set(["OPTION", "TEXTAREA", "SCRIPT", "STYLE", "SVG", "TITLE", "INPUT", "SELECT"]);
+
