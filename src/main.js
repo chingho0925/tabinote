@@ -7023,39 +7023,39 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
       const canEdit = isOwner();
       const items = Array.isArray(room.items) ? room.items : [];
       const itemById = new Map(items.map(item => [item.id, item]));
+      const addFormMarkup = formId => `
+        <form id="${formId}" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label for="${formId}-title" class="block text-xs font-medium text-stone mb-1">票券名稱</label>
+            <input id="${formId}-title" name="title" required maxlength="120" placeholder="例如：美術館門票、機場接送憑證" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="${formId}-code" class="block text-xs font-medium text-stone mb-1">序號或憑證文字（選填）</label>
+            <input id="${formId}-code" name="code" maxlength="300" placeholder="可貼上訂位代碼、票券序號或核銷碼" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
+          </div>
+          <div>
+            <label for="${formId}-image" class="block text-xs font-medium text-stone mb-1">票券圖檔（選填）</label>
+            <input id="${formId}-image" name="image" type="file" accept="image/*" class="w-full text-xs text-stone file:mr-2 file:rounded-lg file:border-0 file:bg-paper file:px-3 file:py-2 file:text-sumi" />
+            <p class="mt-1 text-[11px] text-stone">圖片會縮小保存；每張最多約 120 KB。</p>
+          </div>
+          <div>
+            <label for="${formId}-item" class="block text-xs font-medium text-stone mb-1">連結行程（選填）</label>
+            <select id="${formId}-item" name="linkedItemId" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
+              <option value="">不連結行程</option>
+              ${items.map(item => `<option value="${escapeHtml(item.id)}">Day ${escapeHtml(String(item.day || "?"))} · ${escapeHtml(item.title || "未命名行程")}</option>`).join("")}
+            </select>
+          </div>
+          <div class="sm:col-span-2 flex flex-wrap items-center gap-3">
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90 transition">＋ 加入票券</button>
+            <span class="text-xs text-stone">可只填序號、只上傳圖片，或同時提供兩者。</span>
+          </div>
+        </form>`;
       container.innerHTML = `
         <div class="max-w-4xl mx-auto space-y-4 sm:space-y-5">
           <section class="bg-ivory border border-sand rounded-2xl p-4 sm:p-6 shadow-editorial">
             <h2 class="font-serif text-xl sm:text-2xl font-bold text-sumi">票券與憑證</h2>
             <p class="mt-1 text-sm text-stone">集中保存自行加入的電子票券圖片或憑證序號；需要時可選擇連結到行程。</p>
-            ${canEdit ? `
-              <form id="voucher-add-form" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="sm:col-span-2">
-                  <label for="voucher-title" class="block text-xs font-medium text-stone mb-1">票券名稱</label>
-                  <input id="voucher-title" name="title" required maxlength="120" placeholder="例如：美術館門票、機場接送憑證" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label for="voucher-code" class="block text-xs font-medium text-stone mb-1">序號或憑證文字（選填）</label>
-                  <input id="voucher-code" name="code" maxlength="300" placeholder="可貼上訂位代碼、票券序號或核銷碼" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm font-mono" />
-                </div>
-                <div>
-                  <label for="voucher-image" class="block text-xs font-medium text-stone mb-1">票券圖檔（選填）</label>
-                  <input id="voucher-image" name="image" type="file" accept="image/*" class="w-full text-xs text-stone file:mr-2 file:rounded-lg file:border-0 file:bg-paper file:px-3 file:py-2 file:text-sumi" />
-                  <p class="mt-1 text-[11px] text-stone">圖片會縮小保存；每張最多約 120 KB。</p>
-                </div>
-                <div>
-                  <label for="voucher-item" class="block text-xs font-medium text-stone mb-1">連結行程（選填）</label>
-                  <select id="voucher-item" name="linkedItemId" class="w-full px-3.5 py-2.5 rounded-xl border border-sand bg-washi/60 text-sm">
-                    <option value="">不連結行程</option>
-                    ${items.map(item => `<option value="${escapeHtml(item.id)}">Day ${escapeHtml(String(item.day || "?"))} · ${escapeHtml(item.title || "未命名行程")}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="sm:col-span-2 flex flex-wrap items-center gap-3">
-                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo text-white text-sm font-medium hover:bg-indigo/90 transition">＋ 加入票券</button>
-                  <span class="text-xs text-stone">可只填序號、只上傳圖片，或同時提供兩者。</span>
-                </div>
-              </form>
-            ` : `<div class="mt-3 rounded-xl border border-indigo/20 bg-indigo/5 px-4 py-3 text-xs text-indigo">只有行程主控者可以新增或刪除票券；旅伴可以查看與複製憑證。</div>`}
+            ${canEdit && vouchers.length === 0 ? `<div class="mt-4">${addFormMarkup("voucher-add-form")}</div>` : canEdit ? "" : `<div class="mt-3 rounded-xl border border-indigo/20 bg-indigo/5 px-4 py-3 text-xs text-indigo">只有行程主控者可以新增或刪除票券；旅伴可以查看與複製憑證。</div>`}
           </section>
           ${vouchers.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${vouchers.map(voucher => {
             const linked = voucher.linkedItemId ? itemById.get(voucher.linkedItemId) : null;
@@ -7069,8 +7069,24 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           }).join("")}</div>` : `<section class="rounded-2xl border border-dashed border-sand bg-ivory px-5 py-12 text-center"><p class="font-medium text-sumi">目前沒有票券與憑證</p><p class="mt-1 text-xs text-stone">加入後會集中顯示在這裡，並可選擇連結到某個行程。</p></section>`}
         </div>`;
 
-      const form = document.getElementById("voucher-add-form");
-      if (form) form.onsubmit = async event => {
+      if (canEdit && vouchers.length > 0) {
+        const addButton = document.createElement("button");
+        addButton.type = "button";
+        addButton.className = "fixed right-5 bottom-20 sm:bottom-8 z-20 h-14 w-14 rounded-full bg-indigo text-white text-3xl leading-none shadow-float hover:bg-indigo/90 active:scale-95 transition";
+        addButton.setAttribute("aria-label", "新增票券與憑證");
+        addButton.title = "新增票券與憑證";
+        addButton.textContent = "+";
+        container.appendChild(addButton);
+        addButton.onclick = () => {
+          openModal(`<div class="p-5 sm:p-6 pb-safe overflow-y-auto"><div class="flex items-center justify-between gap-3 mb-4"><h3 class="font-serif text-lg font-bold text-sumi">新增票券與憑證</h3><button type="button" id="voucher-modal-close" class="rounded-lg px-2 py-1 text-xl text-stone hover:bg-paper" aria-label="關閉">×</button></div>${addFormMarkup("voucher-add-modal-form")}</div>`, "max-w-xl");
+          document.getElementById("voucher-modal-close").onclick = closeModal;
+          bindAddForm(document.getElementById("voucher-add-modal-form"));
+        };
+      }
+
+      function bindAddForm(form) {
+        if (!form) return;
+        form.onsubmit = async event => {
         event.preventDefault();
         const title = String(form.elements.title.value || "").trim().slice(0, 120);
         const code = String(form.elements.code.value || "").trim().slice(0, 300);
@@ -7105,8 +7121,13 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         const bytes = new TextEncoder().encode(JSON.stringify({ ...state.room, vouchers: next })).length;
         if (!state.isDemoMode && bytes > 470000) return showToast("票券圖片會讓共享行程接近 Firestore 容量限制，請先刪除舊票券或改用較小的圖片", "error");
         const ok = await safeUpdateRoom(room => ({ vouchers: [...(room.vouchers || []), entry] }), "已加入票券與憑證");
-        if (ok) render();
-      };
+        if (ok) {
+          if (form.id === "voucher-add-modal-form") closeModal();
+          render();
+        }
+        };
+      }
+      bindAddForm(document.getElementById("voucher-add-form"));
       document.querySelectorAll("[data-voucher-delete]").forEach(button => {
         button.onclick = () => openConfirmModal("刪除票券與憑證", "確定刪除此票券資料嗎？", "刪除票券", async () => {
           await safeUpdateRoom(room => ({ vouchers: (room.vouchers || []).filter(v => v.id !== button.dataset.voucherDelete) }), "已刪除票券");
@@ -7542,3 +7563,4 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
         navigator.serviceWorker.register("./sw.js").catch((err) => console.info("Service worker 未啟用：", err && err.message));
       });
     }
+
