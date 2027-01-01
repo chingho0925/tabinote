@@ -6700,7 +6700,7 @@ Day 2 14:00-16:00 | 美術館特展門票 | 景點 | ${roomCur} 1800 | 待預約
           <!-- Sub-view Switcher: 3 tabs on mobile/tablet, 2 tabs on desktop (since converter is pinned right) -->
           <div class="grid ${isDesktopSplit || state.isPublicGuest ? "grid-cols-2" : "grid-cols-3"} gap-1.5 p-1.5 rounded-2xl bg-paper border border-sand">
             <button data-msub="itinerary" class="msub-btn py-2.5 px-2 rounded-xl text-xs font-medium transition ${state.mobileSubView === "itinerary" ? "bg-ivory text-sumi shadow-xs font-bold" : "text-stone"}">
-              🗓️ 隨身行程${isDesktopSplit ? "與「済」打卡" : "<br/>與「済」打卡"}
+              ${state.isPublicGuest ? "📋 行程規劃" : `🗓️ 隨身行程${isDesktopSplit ? "與「済」打卡" : "<br/>與「済」打卡"}`}
             </button>
             ${state.isPublicGuest ? "" : `<button data-tab="vouchers" class="py-2.5 px-2 rounded-xl text-xs font-medium transition text-stone">🎫 票券與憑證</button>`}
             ${!isDesktopSplit ? `
